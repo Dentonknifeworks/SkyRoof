@@ -268,11 +268,13 @@ namespace SkyRoof.Satellites
 
     /// <summary>
     /// A transmitter on a different satellite, currently above the horizon, that could have sent
-    /// <paramref name="found"/> on this downlink. Saving the find onto the searched row would file
-    /// that bird's traffic under the wrong uuid. Modulation and baud must match. A catalog framing
-    /// that is still unknown still matches: SONATE-2's APRS row is AFSK 1200 with no AX.25 token,
-    /// and a search on UOSAT-2's 145.825 listing saved that channel as UOSAT-2's format. A known
-    /// framing or deviation that differs is a different signal, so the find can still be saved.
+    /// <paramref name="found"/>. Saving the find onto the searched row would file that bird's traffic
+    /// under the wrong uuid. On the same frequency, modulation and baud must match, and a catalog
+    /// framing that is still unknown still matches. A neighbor inside the FM channel counts only when
+    /// its framing is known and matches: GUARANISAT-2's probe at 437.355 MHz demodulated Sakhacube's
+    /// GMSK USP at 437.350 MHz and the search reported it as FSK. FSK, GFSK, and GMSK are one family
+    /// here, because that search labels a GMSK signal FSK. A known framing or deviation that differs
+    /// is a different signal, so the find can still be saved.
     /// </summary>
     public static SatnogsDbTransmitter? InViewSameSignal(
       IEnumerable<SatnogsDbSatellite> inView,
@@ -281,14 +283,20 @@ namespace SkyRoof.Satellites
       SignalParams found)
     {
       if (self == null || transmitter?.downlink_low is not long hz) return null;
+      // half the digital-FM slicer width: a downlink inside it is demodulated along with this one
+      long channelHz = Slicer.GetBandwidth(Slicer.Mode.FM_D) / 2;
       foreach (var sat in inView)
       {
         if (sat.sat_id == self.sat_id) continue;
         foreach (var tx in sat.Transmitters)
         {
           if (tx.type == "Transponder") continue;
-          if (tx.downlink_low is not long other || Math.Abs(other - hz) > 500) continue;
-          if (CouldBeSameSignal(Resolve(tx), found)) return tx;
+          if (tx.downlink_low is not long other) continue;
+          long apart = Math.Abs(other - hz);
+          if (apart > channelHz) continue;
+          var resolved = Resolve(tx);
+          if (apart <= 500 && CouldBeSameSignal(resolved, found)) return tx;
+          if (SameKnownSignal(resolved, found)) return tx;
         }
       }
       return null;
@@ -297,17 +305,49 @@ namespace SkyRoof.Satellites
     // modulation and baud agree, and nothing the catalog does know contradicts the find
     private static bool CouldBeSameSignal(SignalParams? db, SignalParams found)
     {
-      if (db == null || db.Modulation == Modulation.Unknown || db.Modulation != found.Modulation)
+      if (!BaudMatches(db, found) || !SameModulationFamily(db!.Modulation, found.Modulation))
         return false;
-      double dbBaud = db.ResolvedBaud ?? db.Baud;
-      double foundBaud = found.ResolvedBaud ?? found.Baud;
-      if (dbBaud <= 0 || RoundToStandard(dbBaud) != RoundToStandard(foundBaud)) return false;
       if (db.Framing != Framing.Unknown && db.Framing != found.Framing) return false;
+      return !DeviationContradicts(db, found);
+    }
+
+    // a neighbor whose catalog already names this framing and baud. Unknown framing does not count:
+    // the wider channel match is only for a signal SkyRoof can already decode as someone else.
+    private static bool SameKnownSignal(SignalParams? db, SignalParams found)
+    {
+      if (!BaudMatches(db, found) || !SameModulationFamily(db!.Modulation, found.Modulation))
+        return false;
+      if (db.Framing == Framing.Unknown || db.Framing != found.Framing) return false;
+      return !DeviationContradicts(db, found);
+    }
+
+    private static bool BaudMatches(SignalParams? db, SignalParams found)
+    {
+      if (db == null || db.Modulation == Modulation.Unknown) return false;
+      double dbBaud = RoundToStandard(db.ResolvedBaud ?? db.Baud);
+      double foundBaud = RoundToStandard(found.ResolvedBaud ?? found.Baud);
+      if (dbBaud <= 0 || foundBaud <= 0) return false;
+      if (dbBaud == foundBaud) return true;
+      // 1176 Bd is a measured 1200. The 1% snap leaves it, and ITAMSAT's probe 3 kHz from
+      // ISS's 437.825 APRS saved that rate as ITAMSAT's format. A few percent still cannot
+      // confuse 1200 with 2400, or 9600 with 19200.
+      double scale = Math.Max(dbBaud, foundBaud);
+      return Math.Abs(dbBaud - foundBaud) <= 0.03 * scale;
+    }
+
+    // the search reports FSK for a GMSK downlink. GFSK sits in the same family.
+    private static bool SameModulationFamily(Modulation db, Modulation found)
+    {
+      if (db == found) return true;
+      static bool fskFamily(Modulation m) => m is Modulation.FSK or Modulation.GFSK or Modulation.GMSK;
+      return fskFamily(db) && fskFamily(found);
+    }
+
+    private static bool DeviationContradicts(SignalParams db, SignalParams found)
+    {
       double? dbDev = db.ResolvedDeviation ?? db.Deviation;
       double? foundDev = found.ResolvedDeviation ?? found.Deviation;
-      if (dbDev is double d && foundDev is double f && RoundToStandard(d) != RoundToStandard(f))
-        return false;
-      return true;
+      return dbDev is double d && foundDev is double f && RoundToStandard(d) != RoundToStandard(f);
     }
 
     /// <summary>

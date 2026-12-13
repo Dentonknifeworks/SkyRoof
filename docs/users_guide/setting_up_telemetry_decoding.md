@@ -21,8 +21,10 @@ The outputs are configured on the **Telemetry** page of the [Settings window](se
   decodes is saved to `transmitters-override.json`. Frequencies shared with a terrestrial
   service are left unsaved; 144.390 MHz is the North American APRS channel, and SkyRoof does not
   decode it, so ground stations there are not filed as the satellite. A find is also
-  left unsaved when another satellite above the horizon has a transmitter on the same frequency
-  with the same modulation and baud, so one bird's traffic is not saved as another's. Tuning to
+  left unsaved when another satellite above the horizon already has that signal, on the same
+  frequency or a few kilohertz away in the same channel, so one bird's traffic is not saved as
+  another's. A GMSK signal the search reports as FSK still counts, and a measured rate a few
+  percent off the catalog rate still counts. Tuning to
   another band cancels the search.
   The Signal Details window does not open.
 

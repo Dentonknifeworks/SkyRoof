@@ -102,7 +102,13 @@ namespace SkyRoof
 
     public void SetSelectedTransmitter(SatnogsDbTransmitter tx)
     {
-      if (SelectedTransmitter?.uuid == tx.uuid && SelectedSatellite?.sat_id == tx.Satellite.sat_id) return;
+      if (SelectedTransmitter?.uuid == tx.uuid && SelectedSatellite?.sat_id == tx.Satellite.sat_id)
+      {
+        // already selected, so the change event will not retune. Asking for it again still
+        // means the waterfall should show this downlink.
+        ctx?.FrequencyControl?.ShowSelectedDownlink();
+        return;
+      }
 
       ctx.Settings.Satellites.SatelliteCustomizations.GetOrCreate(tx.Satellite.sat_id)
         .SelectedTransmitterId = tx.uuid;

@@ -27,6 +27,13 @@ namespace SkyRoof
     // to detect band changes and retune the SDR to the center of the new band.
     private TransverterBand? XverterBand;
 
+    // Set on the tick a 2 m pass ends, so the 4 Hz Doppler update does not drag the SDR
+    // back to that downlink. Cleared when a transmitter is chosen, which is a request to
+    // look at that downlink, including 2 m.
+    private bool HoldUhfAfterVhfPass;
+    private bool VhfPassWasLive;
+    private bool FollowSelection;
+
     // cached so the Terrestrial/normal toggle does not allocate (and leak) a new font each update
     private readonly Font DownlinkRegularFont, DownlinkBoldFont;
 
@@ -60,6 +67,9 @@ namespace SkyRoof
     {
       bool wasCrossband = RadioLink.IsCrossBand;
       bool hadUplink = RadioLink.HasUplink;
+      // choosing a transmitter, including the 2 m one already selected, shows that downlink
+      FollowSelection = true;
+      HoldUhfAfterVhfPass = false;
       SettingsToRadioLink(false);
       RadioLinkToUi();
       ctx.CatControl.ApplyTune();
@@ -123,6 +133,19 @@ namespace SkyRoof
       RadioLink.ComputeFrequencies();
       RadioLinkToRadio();
       FrequenciesToUi();
+    }
+
+    // The transmitter is already selected. Show its downlink anyway: the UHF idle park
+    // must not leave the waterfall on 70 cm after the operator asks for 2 m.
+    internal void ShowSelectedDownlink()
+    {
+      if (ctx == null || RadioLink.IsTerrestrial) return;
+      FollowSelection = true;
+      HoldUhfAfterVhfPass = false;
+      RadioLink.ObserveSatellite(ctx.SdrPasses);
+      RadioLink.ComputeFrequencies();
+      RadioLinkToRadio();
+      ctx.WaterfallPanel?.ScaleControl?.BuildLabels();
     }
 
     internal void RxTuned()
@@ -328,6 +351,7 @@ namespace SkyRoof
         {
           BringToPassband(targetFrequency);
           ctx.WaterfallPanel?.SetCenterFrequency(ctx.Sdr.Info.Frequency);
+          ctx.WaterfallPanel?.ScaleControl?.BuildLabels();
         }
         else
           return;
@@ -345,15 +369,57 @@ namespace SkyRoof
     }
 
     /// <summary>
-    /// After a VHF pass the selected transmitter is still 2 m, so the 4 Hz Doppler tick would keep
-    /// the SDR parked there until the next AOS. Between passes sit on UHF (where most amateur sats
-    /// live) so the waterfall and background decode are not deaf. Returns true when the VHF
-    /// downlink must not be applied to the slicer.
+    /// After a 2 m pass ends, sit on 70 cm so the waterfall is not left on an empty band. The hold
+    /// lasts until a transmitter is chosen. Choosing a 2 m transmitter shows 2 m, including while
+    /// that satellite is below the horizon. Returns true when this tick must not tune the slicer
+    /// to the selected downlink.
     /// </summary>
     private bool ParkSdrOnUhfAfterVhfPass()
     {
-      if (RadioLink.IsTerrestrial || RadioLink.IsAboveHorizon) return false;
-      if (!SatnogsDbTransmitter.IsVhfFrequency(RadioLink.DownlinkFrequency)) return false;
+      if (RadioLink.IsTerrestrial)
+      {
+        HoldUhfAfterVhfPass = false;
+        VhfPassWasLive = false;
+        FollowSelection = false;
+        return false;
+      }
+
+      bool vhf = SatnogsDbTransmitter.IsVhfFrequency(RadioLink.DownlinkFrequency);
+      bool above = RadioLink.IsAboveHorizon;
+
+      // an explicit choice wins over the idle park, on this tick and after it
+      if (FollowSelection)
+      {
+        FollowSelection = false;
+        HoldUhfAfterVhfPass = false;
+        VhfPassWasLive = vhf && above;
+        return false;
+      }
+
+      if (!vhf)
+      {
+        HoldUhfAfterVhfPass = false;
+        VhfPassWasLive = false;
+        return false;
+      }
+
+      if (above)
+      {
+        VhfPassWasLive = true;
+        HoldUhfAfterVhfPass = false;
+        return false;
+      }
+
+      // the pass just ended
+      if (VhfPassWasLive)
+      {
+        VhfPassWasLive = false;
+        HoldUhfAfterVhfPass = true;
+        if (SdrIsOnVhf()) TuneSdrToUhfIdle();
+        return true;
+      }
+
+      if (!HoldUhfAfterVhfPass) return false;
 
       if (SdrIsOnVhf()) TuneSdrToUhfIdle();
       return true;
@@ -477,6 +543,7 @@ namespace SkyRoof
         {
           ctx.Sdr.Frequency = ifCenter;
           ctx.WaterfallPanel?.SetCenterFrequency(GetSdrRfCenter());
+          ctx.WaterfallPanel?.ScaleControl?.BuildLabels();
         }
       }
 
@@ -488,6 +555,7 @@ namespace SkyRoof
         {
           XverterBringToPassband(ifFrequency, band);
           ctx.WaterfallPanel?.SetCenterFrequency(GetSdrRfCenter());
+          ctx.WaterfallPanel?.ScaleControl?.BuildLabels();
         }
         else
           return;

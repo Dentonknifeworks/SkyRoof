@@ -125,6 +125,15 @@ namespace SkyRoof
 
     private void listView1_MouseDown(object sender, MouseEventArgs e)
     {
+      if (e.Button == MouseButtons.Left)
+      {
+        // the row is already selected, so SelectedIndexChanged does not fire. The click is
+        // still a request to show that downlink, including a 2 m one parked off the waterfall.
+        if (listView1.GetItemAt(e.X, e.Y)?.Tag is SatnogsDbTransmitter tx
+          && tx.uuid == ctx.SatelliteSelector.SelectedTransmitter?.uuid)
+          ctx.FrequencyControl?.ShowSelectedDownlink();
+        return;
+      }
       if (e.Button != MouseButtons.Right) return;
 
       var item = listView1.GetItemAt(e.X, e.Y);
