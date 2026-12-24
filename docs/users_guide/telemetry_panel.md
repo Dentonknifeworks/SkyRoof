@@ -87,10 +87,12 @@ supported transmitter is selected, frames are decoded automatically and appear i
     no parameters have been entered for it yet. Enter them in the Signal Details dialog and decoding
     starts; see [Setting Up Telemetry Decoding](setting_up_telemetry_decoding.md).
 
-- The **tree** on the left lists the decoded passes and frames. The filter box above it has
-  **Expand all passes** and **Collapse all passes** beside it. After Collapse all, new frames do not
-  pop the passes open again until you click Expand all. Opening one pass leaves the others collapsed.
-  Picture and voice fragments stay folded either way.
+- The **tree** on the left lists the decoded passes and frames. Type in the filter box and click the
+  magnifying glass, or press Enter, to show the matching passes and frames. The list stays as it is
+  while you type. The clear button, or Escape, restores the full list. **Expand all passes** and
+  **Collapse all passes** sit beside the box. After Collapse all, new frames do not pop the passes
+  open again until you click Expand all. Opening one pass leaves the others collapsed. Picture and
+  voice fragments stay folded either way.
 
 - The **detail pane** on the right shows the contents of the pass or frame selected in the tree.
 

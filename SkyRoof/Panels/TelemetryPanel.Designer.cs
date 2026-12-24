@@ -38,6 +38,7 @@
       FilterBox = new VE3NEA.TextBoxEx();
       ExpandAllBtn = new Button();
       CollapseAllBtn = new Button();
+      FilterSearchBtn = new Button();
       FilterClearBtn = new Button();
       MenuStrip = new ContextMenuStrip(components);
       richTextBox1 = new RichTextBox();
@@ -125,6 +126,7 @@
       // 
       FilterPanel.Controls.Add(FilterBox);
       FilterPanel.Controls.Add(FilterClearBtn);
+      FilterPanel.Controls.Add(FilterSearchBtn);
       FilterPanel.Controls.Add(ExpandAllBtn);
       FilterPanel.Controls.Add(CollapseAllBtn);
       FilterPanel.Dock = DockStyle.Top;
@@ -140,7 +142,7 @@
       FilterBox.Location = new Point(2, 2);
       FilterBox.Name = "FilterBox";
       FilterBox.PlaceholderText = "Filter";
-      FilterBox.Size = new Size(219, 23);
+      FilterBox.Size = new Size(195, 23);
       FilterBox.TabIndex = 0;
       FilterBox.TextChanged += FilterBox_TextChanged;
       FilterBox.KeyDown += FilterBox_KeyDown;
@@ -148,7 +150,7 @@
       // ExpandAllBtn
       // 
       ExpandAllBtn.Dock = DockStyle.Right;
-      ExpandAllBtn.Location = new Point(173, 2);
+      ExpandAllBtn.Location = new Point(197, 2);
       ExpandAllBtn.Name = "ExpandAllBtn";
       ExpandAllBtn.Size = new Size(24, 23);
       ExpandAllBtn.TabIndex = 2;
@@ -160,7 +162,7 @@
       // CollapseAllBtn
       // 
       CollapseAllBtn.Dock = DockStyle.Right;
-      CollapseAllBtn.Location = new Point(197, 2);
+      CollapseAllBtn.Location = new Point(221, 2);
       CollapseAllBtn.Name = "CollapseAllBtn";
       CollapseAllBtn.Size = new Size(24, 23);
       CollapseAllBtn.TabIndex = 3;
@@ -175,7 +177,7 @@
       FilterClearBtn.Enabled = false;
       FilterClearBtn.Font = new Font("Wingdings 2", 9F, FontStyle.Regular, GraphicsUnit.Point, 2);
       FilterClearBtn.ForeColor = SystemColors.ControlDarkDark;
-      FilterClearBtn.Location = new Point(221, 2);
+      FilterClearBtn.Location = new Point(149, 2);
       FilterClearBtn.Name = "FilterClearBtn";
       FilterClearBtn.Size = new Size(24, 23);
       FilterClearBtn.TabIndex = 1;
@@ -183,6 +185,17 @@
       FilterClearBtn.UseVisualStyleBackColor = true;
       toolTip1.SetToolTip(FilterClearBtn, "Clear filter");
       FilterClearBtn.Click += FilterClearBtn_Click;
+      // 
+      // FilterSearchBtn
+      // 
+      FilterSearchBtn.Dock = DockStyle.Right;
+      FilterSearchBtn.Location = new Point(173, 2);
+      FilterSearchBtn.Name = "FilterSearchBtn";
+      FilterSearchBtn.Size = new Size(24, 23);
+      FilterSearchBtn.TabIndex = 4;
+      FilterSearchBtn.UseVisualStyleBackColor = true;
+      toolTip1.SetToolTip(FilterSearchBtn, "Search");
+      FilterSearchBtn.Click += FilterSearchBtn_Click;
       // 
       // MenuStrip
       // 
@@ -382,6 +395,7 @@
     private VE3NEA.TextBoxEx FilterBox;
     private Button ExpandAllBtn;
     private Button CollapseAllBtn;
+    private Button FilterSearchBtn;
     private Button FilterClearBtn;
     private RichTextBox richTextBox1;
     private SplitContainer splitContainer1;

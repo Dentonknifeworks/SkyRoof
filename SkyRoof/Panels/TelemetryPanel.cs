@@ -667,6 +667,8 @@ namespace SkyRoof
       ExpandAllBtn.Text = FontAwesomeIcons.AnglesDown;
       CollapseAllBtn.Font = ctx.AwesomeFont8;
       CollapseAllBtn.Text = FontAwesomeIcons.AnglesUp;
+      FilterSearchBtn.Font = ctx.AwesomeFont8;
+      FilterSearchBtn.Text = FontAwesomeIcons.MagnifyingGlass;
 
       string path = Path.Combine(Utils.GetUserDataFolder(), "TelemetryRegistry");
       TelemetryRegistry = new TelemetryRegistry(path);
@@ -3806,23 +3808,49 @@ namespace SkyRoof
     // WinForms TreeNodes have no Visible flag, so a non-match is removed from the TreeView and kept
     // in HiddenNodes. PassRoots still holds every trunk, which is why a filtered-out pass can still
     // receive the next frame.
-    private string FilterQuery => FilterBox.Text.Trim();
-    private bool FilterActive => FilterQuery.Length > 0;
+    // The tree is filtered only when Search is pressed. Filtering on every keystroke walks the
+    // whole list and stalls the window once the telemetry tree is large.
+    private string AppliedFilterQuery = "";
+    private bool FilterActive => AppliedFilterQuery.Length > 0;
 
-    private void FilterBox_TextChanged(object? sender, EventArgs e)
+    private void FilterBox_TextChanged(object? sender, EventArgs e) => UpdateFilterClearButton();
+
+    private void UpdateFilterClearButton()
     {
-      FilterClearBtn.Enabled = FilterActive;
-      ApplyTreeFilter();
+      FilterClearBtn.Enabled = FilterBox.Text.Length > 0 || FilterActive;
     }
 
     private void FilterBox_KeyDown(object? sender, KeyEventArgs e)
     {
+      if (e.KeyCode == Keys.Enter)
+      {
+        SearchTree();
+        e.Handled = e.SuppressKeyPress = true;
+        return;
+      }
       if (e.KeyCode != Keys.Escape) return;
-      FilterBox.Clear();
+      ClearTreeFilter();
       e.Handled = e.SuppressKeyPress = true;
     }
 
-    private void FilterClearBtn_Click(object? sender, EventArgs e) => FilterBox.Clear();
+    private void FilterSearchBtn_Click(object? sender, EventArgs e) => SearchTree();
+
+    private void FilterClearBtn_Click(object? sender, EventArgs e) => ClearTreeFilter();
+
+    private void SearchTree()
+    {
+      AppliedFilterQuery = FilterBox.Text.Trim();
+      UpdateFilterClearButton();
+      ApplyTreeFilter();
+    }
+
+    private void ClearTreeFilter()
+    {
+      AppliedFilterQuery = "";
+      if (FilterBox.TextLength > 0) FilterBox.Clear();
+      else UpdateFilterClearButton();
+      ApplyTreeFilter();
+    }
 
     // true after Collapse all, until Expand all. One pass the operator opens by hand stays open; the rest
     // do not spring open when the next frame arrives.
@@ -3861,7 +3889,7 @@ namespace SkyRoof
         RestoreHiddenNodes();
         if (!FilterActive) return;
 
-        string q = FilterQuery;
+        string q = AppliedFilterQuery;
         foreach (var root in PassRoots.ToArray())
         {
           if (!FilterNode(root, q)) HideTreeNode(root);
@@ -3934,7 +3962,7 @@ namespace SkyRoof
     private void ApplyFilterAfterAdd(TreeNode node)
     {
       if (!FilterActive) return;
-      string q = FilterQuery;
+      string q = AppliedFilterQuery;
       if (AncestorMatches(node, q)) return;
       if (NodeOrDescendantMatches(node, q))
       {
@@ -3951,7 +3979,7 @@ namespace SkyRoof
       // already on screen: labels only grow, so a visible match stays a match. A hidden node
       // whose payload just started matching (SSTV mode, FM transcript) has to be brought back.
       if (node.TreeView != null) return;
-      if (NodeOrDescendantMatches(node, FilterQuery)) ApplyTreeFilter();
+      if (NodeOrDescendantMatches(node, AppliedFilterQuery)) ApplyTreeFilter();
     }
 
     private static bool AncestorMatches(TreeNode node, string q)
