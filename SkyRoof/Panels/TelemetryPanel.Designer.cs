@@ -40,6 +40,12 @@
       CollapseAllBtn = new Button();
       FilterSearchBtn = new Button();
       FilterClearBtn = new Button();
+      SkyHeatBtn = new Button();
+      ViewPanel = new Panel();
+      ViewRowPanel = new Panel();
+      ViewModeCombo = new ComboBox();
+      ViewSatCombo = new ComboBox();
+      ViewAgeCombo = new ComboBox();
       MenuStrip = new ContextMenuStrip(components);
       richTextBox1 = new RichTextBox();
       splitContainer1 = new SplitContainer();
@@ -57,13 +63,17 @@
       PlayVoiceMNU = new ToolStripMenuItem();
       SaveVoiceMNU = new ToolStripMenuItem();
       OpenVoiceMNU = new ToolStripMenuItem();
-      ClearAllMNU = new ToolStripMenuItem();
+      DeleteMNU = new ToolStripMenuItem();
+      DeleteImageMNU = new ToolStripMenuItem();
+      DeleteVoiceMNU = new ToolStripMenuItem();
       MenuStrip.SuspendLayout();
       ((System.ComponentModel.ISupportInitialize)splitContainer1).BeginInit();
       splitContainer1.Panel1.SuspendLayout();
       splitContainer1.Panel2.SuspendLayout();
       splitContainer1.SuspendLayout();
       FilterPanel.SuspendLayout();
+      ViewPanel.SuspendLayout();
+      ViewRowPanel.SuspendLayout();
       ((System.ComponentModel.ISupportInitialize)ImageSplitContainer).BeginInit();
       ImageSplitContainer.Panel1.SuspendLayout();
       ImageSplitContainer.SuspendLayout();
@@ -120,6 +130,7 @@
       treeView1.Size = new Size(247, 499);
       treeView1.TabIndex = 3;
       treeView1.AfterSelect += treeView1_AfterSelect;
+      treeView1.BeforeExpand += treeView1_BeforeExpand;
       treeView1.MouseDown += treeView1_MouseDown;
       // 
       // FilterPanel
@@ -129,6 +140,7 @@
       FilterPanel.Controls.Add(FilterSearchBtn);
       FilterPanel.Controls.Add(ExpandAllBtn);
       FilterPanel.Controls.Add(CollapseAllBtn);
+      FilterPanel.Controls.Add(SkyHeatBtn);
       FilterPanel.Dock = DockStyle.Top;
       FilterPanel.Location = new Point(0, 0);
       FilterPanel.Name = "FilterPanel";
@@ -171,6 +183,17 @@
       toolTip1.SetToolTip(CollapseAllBtn, "Collapse all passes");
       CollapseAllBtn.Click += CollapseAllBtn_Click;
       // 
+      // SkyHeatBtn
+      // 
+      SkyHeatBtn.Dock = DockStyle.Right;
+      SkyHeatBtn.Location = new Point(245, 2);
+      SkyHeatBtn.Name = "SkyHeatBtn";
+      SkyHeatBtn.Size = new Size(24, 23);
+      SkyHeatBtn.TabIndex = 5;
+      SkyHeatBtn.UseVisualStyleBackColor = true;
+      toolTip1.SetToolTip(SkyHeatBtn, "Sky map of received packets");
+      SkyHeatBtn.Click += SkyHeatBtn_Click;
+      // 
       // FilterClearBtn
       // 
       FilterClearBtn.Dock = DockStyle.Right;
@@ -197,11 +220,74 @@
       toolTip1.SetToolTip(FilterSearchBtn, "Search");
       FilterSearchBtn.Click += FilterSearchBtn_Click;
       // 
+      // ViewPanel
+      // 
+      ViewPanel.Controls.Add(ViewSatCombo);
+      ViewPanel.Controls.Add(ViewRowPanel);
+      ViewPanel.Dock = DockStyle.Top;
+      ViewPanel.Location = new Point(0, 27);
+      ViewPanel.Name = "ViewPanel";
+      ViewPanel.Padding = new Padding(2, 2, 2, 2);
+      ViewPanel.Size = new Size(247, 54);
+      ViewPanel.TabIndex = 7;
+      // 
+      // ViewRowPanel
+      // 
+      ViewRowPanel.Controls.Add(ViewAgeCombo);
+      ViewRowPanel.Controls.Add(ViewModeCombo);
+      ViewRowPanel.Dock = DockStyle.Top;
+      ViewRowPanel.Location = new Point(2, 2);
+      ViewRowPanel.Name = "ViewRowPanel";
+      ViewRowPanel.Size = new Size(243, 25);
+      ViewRowPanel.TabIndex = 0;
+      // 
+      // ViewModeCombo
+      // 
+      ViewModeCombo.Dock = DockStyle.Fill;
+      ViewModeCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+      ViewModeCombo.Location = new Point(0, 0);
+      ViewModeCombo.Name = "ViewModeCombo";
+      ViewModeCombo.Size = new Size(163, 23);
+      ViewModeCombo.TabIndex = 0;
+      toolTip1.SetToolTip(ViewModeCombo, "View by date or by satellite");
+      ViewModeCombo.SelectedIndexChanged += ViewModeCombo_SelectedIndexChanged;
+      // 
+      // ViewAgeCombo
+      // 
+      ViewAgeCombo.Dock = DockStyle.Right;
+      ViewAgeCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+      ViewAgeCombo.Location = new Point(163, 0);
+      ViewAgeCombo.Name = "ViewAgeCombo";
+      ViewAgeCombo.Size = new Size(80, 23);
+      ViewAgeCombo.TabIndex = 2;
+      toolTip1.SetToolTip(ViewAgeCombo, "Hide entries older than this");
+      ViewAgeCombo.SelectedIndexChanged += ViewAgeCombo_SelectedIndexChanged;
+      // 
+      // ViewSatCombo
+      // 
+      ViewSatCombo.Dock = DockStyle.Fill;
+      ViewSatCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+      ViewSatCombo.Enabled = false;
+      ViewSatCombo.Location = new Point(2, 27);
+      ViewSatCombo.Name = "ViewSatCombo";
+      ViewSatCombo.Size = new Size(243, 23);
+      ViewSatCombo.TabIndex = 1;
+      toolTip1.SetToolTip(ViewSatCombo, "Satellite to show");
+      ViewSatCombo.SelectedIndexChanged += ViewSatCombo_SelectedIndexChanged;
+      // 
       // MenuStrip
       // 
-      MenuStrip.Items.AddRange(new ToolStripItem[] { ClearAllMNU });
-      MenuStrip.Name = "ClearAllMNU";
-      MenuStrip.Size = new Size(181, 48);
+      MenuStrip.Items.AddRange(new ToolStripItem[] { DeleteMNU });
+      MenuStrip.Name = "MenuStrip";
+      MenuStrip.Size = new Size(181, 26);
+      MenuStrip.Opening += MenuStrip_Opening;
+      // 
+      // DeleteMNU
+      // 
+      DeleteMNU.Name = "DeleteMNU";
+      DeleteMNU.Size = new Size(180, 22);
+      DeleteMNU.Text = "Delete";
+      DeleteMNU.Click += DeleteMNU_Click;
       // 
       // richTextBox1
       // 
@@ -225,6 +311,7 @@
       // splitContainer1.Panel1
       // 
       splitContainer1.Panel1.Controls.Add(treeView1);
+      splitContainer1.Panel1.Controls.Add(ViewPanel);
       splitContainer1.Panel1.Controls.Add(FilterPanel);
       // 
       // splitContainer1.Panel2
@@ -266,7 +353,7 @@
       // 
       // ImageMenu
       // 
-      ImageMenu.Items.AddRange(new ToolStripItem[] { SaveImageMNU, CopyImageMNU, OpenImageMNU, ImageMenuSeparator, CombineImageMNU, RepairImageMNU, DenoiseImageMNU });
+      ImageMenu.Items.AddRange(new ToolStripItem[] { SaveImageMNU, CopyImageMNU, OpenImageMNU, ImageMenuSeparator, CombineImageMNU, RepairImageMNU, DenoiseImageMNU, DeleteImageMNU });
       ImageMenu.Name = "ImageMenu";
       ImageMenu.Size = new Size(155, 114);
       ImageMenu.Opening += ImageMenu_Opening;
@@ -320,9 +407,16 @@
       DenoiseImageMNU.Text = "Denoise Image...";
       DenoiseImageMNU.Click += DenoiseImageMNU_Click;
       //
+      // DeleteImageMNU
+      //
+      DeleteImageMNU.Name = "DeleteImageMNU";
+      DeleteImageMNU.Size = new Size(154, 22);
+      DeleteImageMNU.Text = "Delete";
+      DeleteImageMNU.Click += DeleteMNU_Click;
+      //
       // VoiceMenu
       //
-      VoiceMenu.Items.AddRange(new ToolStripItem[] { PlayVoiceMNU, SaveVoiceMNU, OpenVoiceMNU });
+      VoiceMenu.Items.AddRange(new ToolStripItem[] { PlayVoiceMNU, SaveVoiceMNU, OpenVoiceMNU, DeleteVoiceMNU });
       VoiceMenu.Name = "VoiceMenu";
       VoiceMenu.Size = new Size(155, 70);
       VoiceMenu.Opening += VoiceMenu_Opening;
@@ -348,12 +442,12 @@
       OpenVoiceMNU.Text = "Open in Player";
       OpenVoiceMNU.Click += OpenVoiceMNU_Click;
       //
-      // ClearAllMNU
-      // 
-      ClearAllMNU.Name = "ClearAllMNU";
-      ClearAllMNU.Size = new Size(180, 22);
-      ClearAllMNU.Text = "Clear All";
-      ClearAllMNU.Click += ClearAllMNU_Click;
+      // DeleteVoiceMNU
+      //
+      DeleteVoiceMNU.Name = "DeleteVoiceMNU";
+      DeleteVoiceMNU.Size = new Size(154, 22);
+      DeleteVoiceMNU.Text = "Delete";
+      DeleteVoiceMNU.Click += DeleteMNU_Click;
       // 
       // TelemetryPanel
       // 
@@ -374,6 +468,8 @@
       splitContainer1.Panel2.ResumeLayout(false);
       FilterPanel.ResumeLayout(false);
       FilterPanel.PerformLayout();
+      ViewRowPanel.ResumeLayout(false);
+      ViewPanel.ResumeLayout(false);
       ((System.ComponentModel.ISupportInitialize)splitContainer1).EndInit();
       splitContainer1.ResumeLayout(false);
       ImageSplitContainer.Panel1.ResumeLayout(false);
@@ -397,6 +493,12 @@
     private Button CollapseAllBtn;
     private Button FilterSearchBtn;
     private Button FilterClearBtn;
+    private Button SkyHeatBtn;
+    private Panel ViewPanel;
+    private Panel ViewRowPanel;
+    private ComboBox ViewModeCombo;
+    private ComboBox ViewSatCombo;
+    private ComboBox ViewAgeCombo;
     private RichTextBox richTextBox1;
     private SplitContainer splitContainer1;
     private ContextMenuStrip MenuStrip;
@@ -410,12 +512,14 @@
     private ToolStripMenuItem CombineImageMNU;
     private ToolStripMenuItem RepairImageMNU;
     private ToolStripMenuItem DenoiseImageMNU;
+    private ToolStripMenuItem DeleteImageMNU;
     // the voice node's own menu, attached per-node in ShowVoiceMessage rather than to the whole tree —
     // the tree's MenuStrip belongs to the pass and frame nodes
     private ContextMenuStrip VoiceMenu;
     private ToolStripMenuItem PlayVoiceMNU;
     private ToolStripMenuItem SaveVoiceMNU;
     private ToolStripMenuItem OpenVoiceMNU;
-    private ToolStripMenuItem ClearAllMNU;
+    private ToolStripMenuItem DeleteVoiceMNU;
+    private ToolStripMenuItem DeleteMNU;
   }
 }

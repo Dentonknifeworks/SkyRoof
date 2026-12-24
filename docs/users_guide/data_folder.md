@@ -13,6 +13,11 @@ SkyRoof keeps all of its data in the **data folder**.
 
 - **Settings.json** - this is the file where all user-defined settings are stored;
 
+- **Telemetry.db** - the SQLite database of decoded telemetry used by the
+    [Telemetry](telemetry_panel.md) panel. Each frame stores its timestamp, satellite, orbit,
+    elevation, azimuth, raw payload, and the other fields shown in the panel. SSTV, SSDV, and voice
+    files stay in their own folders; the database keeps their metadata and paths;
+
 - **lotw_sat_names.json** - the list of satellite abbreviations accepted by
     [LoTW](https://www.arrl.org/quick-start);
 
@@ -42,10 +47,12 @@ SkyRoof keeps all of its data in the **data folder**.
     [Recorder](recorder_panel.md) panel;
 - **FT4** - decoded messages saved by the [FT4 Console](ft4_console_panel.md) panel, when the
     **Save to File** option is enabled in the settings;
-- **TelemetryDecodes** - decoded telemetry frames saved by the [Telemetry](telemetry_panel.md)
-    panel, when the **Save to File** option is enabled in the
+- **TelemetryDecodes** - optional daily text logs of decoded telemetry frames, written when
+    **Save to File** is enabled in the
     [telemetry settings](setting_up_telemetry_decoding.md#decoder-settings). One file is created per day,
-    and each line is stamped with both UTC and local time;
+    and each line is stamped with both UTC and local time. The panel itself reads from
+    **Telemetry.db**; on first run SkyRoof imports any existing logs and image sidecars into that
+    database. SSTV sidecars whose PNG is missing are skipped;
 - **SstvImages** - [SSTV images](recevie_sstv.md) decoded by the [Telemetry](telemetry_panel.md)
     panel, saved automatically as PNG files with a JSON metadata sidecar;
 - **SsdvImages** - [images received as SSDV packets or as raw JPEG fragments](receive_ssdv.md),

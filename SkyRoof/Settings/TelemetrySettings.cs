@@ -14,11 +14,36 @@ namespace SkyRoof
     Nlm,
   }
 
+  public enum TelemetryViewMode
+  {
+    [Description("View by date")]
+    Date,
+    [Description("View by satellite")]
+    Satellite,
+  }
+
+  public enum TelemetryAgeFilter
+  {
+    [Description("1 day")]
+    Day1 = 1,
+    [Description("7 days")]
+    Days7 = 7,
+    [Description("14 days")]
+    Days14 = 14,
+    [Description("30 days")]
+    Days30 = 30,
+    [Description("All")]
+    All = 0,
+  }
+
   public class TelemetrySettings
   {
     public const int DefaultBackgroundDecoderLimit = 8;
     public const int MinBackgroundDecoderLimit = 1;
     public const int MaxBackgroundDecoderLimit = 32;
+    public const int DefaultPruneDays = 30;
+    public const int MaxPruneDays = 3650;
+    public const int MaxDatabaseSizeMb = 102400;
 
     [DisplayName("Background Decode")]
     [Description("Decode telemetry from other satellites that are currently in the SDR passband, not only the selected one. Each in-band downlink gets its own Doppler-tracked channel; frames appear under that satellite in the Telemetry panel. The selected satellite is unchanged. Uses extra CPU.")]
@@ -39,6 +64,21 @@ namespace SkyRoof
     [Description("Save decoded frames to a file")]
     [DefaultValue(false)]
     public bool ArchiveToFile { get; set; }
+
+    [DisplayName("Auto Prune")]
+    [Description("When enabled, telemetry older than Telemetry Prune Days is deleted automatically. The prune-days value of 0 still disables age-based deletion.")]
+    [DefaultValue(false)]
+    public bool AutoPrune { get; set; }
+
+    [DisplayName("Telemetry Prune Days")]
+    [Description("When Auto Prune is on, telemetry older than this many days is deleted. 0 disables age-based pruning.")]
+    [DefaultValue(DefaultPruneDays)]
+    public int TelemetryPruneDays { get; set; } = DefaultPruneDays;
+
+    [DisplayName("Telemetry Database Max Size (MB)")]
+    [Description("Maximum size of the telemetry database in megabytes. When the file grows past this size the oldest entries are deleted. 0 disables the size limit.")]
+    [DefaultValue(0)]
+    public int TelemetryDatabaseMaxSizeMb { get; set; }
 
     [DisplayName("SSTV Auto-Save Filter")]
     [Description("Denoising filter applied to SSTV images when they are saved automatically")]
@@ -68,6 +108,15 @@ namespace SkyRoof
     [Browsable(false)]
     [DefaultValue(106)]
     public int ImageTextHeight { get; set; } = 106;
+
+    [Browsable(false)]
+    public TelemetryViewMode ViewMode { get; set; } = TelemetryViewMode.Date;
+
+    [Browsable(false)]
+    public string ViewSatelliteId { get; set; } = "";
+
+    [Browsable(false)]
+    public TelemetryAgeFilter ViewAgeFilter { get; set; } = TelemetryAgeFilter.Days7;
 
 
     public override string ToString() { return string.Empty; }

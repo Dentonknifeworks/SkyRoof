@@ -165,6 +165,14 @@ namespace SkyRoof
         case "SkyRoof.TelemetrySettings.BackgroundDecoderLimit":
           ValidateInt(e, TelemetrySettings.MaxBackgroundDecoderLimit, TelemetrySettings.MinBackgroundDecoderLimit);
           break;
+
+        case "SkyRoof.TelemetrySettings.TelemetryPruneDays":
+          ValidateInt(e, TelemetrySettings.MaxPruneDays, 0);
+          break;
+
+        case "SkyRoof.TelemetrySettings.TelemetryDatabaseMaxSizeMb":
+          ValidateInt(e, TelemetrySettings.MaxDatabaseSizeMb, 0);
+          break;
       }
 
       if (canChange) ChangedFields.Add(label);
@@ -250,6 +258,11 @@ namespace SkyRoof
         ctx.TelemetryPanel?.UpdateTxStatus();
         ctx.TelemetryPanel?.SyncBackgroundTelemetry();
       }
+
+      if (ChangedFields.Contains("SkyRoof.TelemetrySettings.AutoPrune") ||
+          ChangedFields.Contains("SkyRoof.TelemetrySettings.TelemetryPruneDays") ||
+          ChangedFields.Contains("SkyRoof.TelemetrySettings.TelemetryDatabaseMaxSizeMb"))
+        ctx.TelemetryPanel?.ApplyDatabaseMaintenance();
 
       if (ChangedFields.Exists(s => s.StartsWith("SkyRoof.AudioSettings.") ||
                                     s.StartsWith("SkyRoof.ModeVolumeSettings.")))

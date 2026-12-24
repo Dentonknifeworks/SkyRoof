@@ -571,6 +571,10 @@ namespace SkyRoof
       // Null until the pass's first picture or message, and fragments arriving before that stay at pass level.
       internal TreeNode? LastImageNode;
       internal TreeNode? LastVoiceNode;
+      internal long DbPassId;
+      // rebuilt passes keep their stored rows here until the node is opened, searched, or given a live frame
+      internal List<TelemetryEntryRecord>? PendingEntries;
+      internal bool ChildrenLoaded = true;
 
       internal TxPassInfo(SatnogsDbSatellite? satellite, SatnogsDbTransmitter? transmitter, int orbit,
         double terrestrialHz, SignalParams? signalParams, double maxElevationDeg = double.NaN)
@@ -669,12 +673,17 @@ namespace SkyRoof
       CollapseAllBtn.Text = FontAwesomeIcons.AnglesUp;
       FilterSearchBtn.Font = ctx.AwesomeFont8;
       FilterSearchBtn.Text = FontAwesomeIcons.MagnifyingGlass;
+      SkyHeatBtn.Font = ctx.AwesomeFont8;
+      SkyHeatBtn.Text = FontAwesomeIcons.ChartColumn;
 
       string path = Path.Combine(Utils.GetUserDataFolder(), "TelemetryRegistry");
       TelemetryRegistry = new TelemetryRegistry(path);
 
       ctx.TelemetryPanel = this;
       ctx.MainForm.TelemetryMNU.Checked = true;
+
+      OpenTelemetryDatabase();
+      InitViewControls();
 
       SatnogsUploader = new SatnogsUploader(ctx);
       BackgroundTelemetry = new BackgroundTelemetryMonitor(ctx, ForegroundSkip, BindBackgroundDecoder);
@@ -691,6 +700,21 @@ namespace SkyRoof
       splitContainer1.SplitterDistance = ctx.Settings.Telemetry.SplitterDistance;
       // ImageSplitContainer is still hidden here, so it has not been laid out to its real size yet and its
       // splitter cannot be positioned. It is restored when it first becomes visible, see DisplayImageInfo
+      if (TelemetryDb != null)
+      {
+        UseWaitCursor = true;
+        Cursor.Current = Cursors.WaitCursor;
+        Update();
+        try { TelemetryArchiveImport.ImportIfNeeded(TelemetryDb, ctx.SatnogsDb); }
+        finally
+        {
+          UseWaitCursor = false;
+          Cursor.Current = Cursors.Default;
+        }
+        ApplyDatabaseMaintenance();
+        RefreshSatelliteCombo();
+      }
+      RebuildTreeFromDatabase();
     }
 
     private void ImageSplitContainer_SplitterMoved(object? sender, SplitterEventArgs e)
@@ -704,9 +728,11 @@ namespace SkyRoof
     private void TelemetryPanel_FormClosing(object sender, FormClosingEventArgs e)
     {
       Log.Information("Closing TelemetryPanel");
+      SkyHeatmapForm?.Close();
       ctx.TelemetryPanel = null;
       ctx.MainForm.TelemetryMNU.Checked = false;
       ctx.Settings.Telemetry.SplitterDistance = splitContainer1.SplitterDistance;
+      SaveViewSettings();
 
       StopDiscovery(rebuild: false);
       BackgroundTelemetry.Dispose();
@@ -726,6 +752,8 @@ namespace SkyRoof
 
       (FrameLogger as IDisposable)?.Dispose();
       FrameLogger = null;
+
+      CloseTelemetryDatabase();
     }
 
 
@@ -1249,6 +1277,7 @@ namespace SkyRoof
           if (!snapshot.Background) UpdateStatusLabel("DECODING...", Color.Green);
           if (double.IsNaN(txPassInfo.MaxSnrDb) || report.Burst.SnrDb > txPassInfo.MaxSnrDb)
             txPassInfo.MaxSnrDb = report.Burst.SnrDb;
+          PersistPassStats(txPassInfo);
           if (treeView1.SelectedNode == passNode) richTextBox1.Text = DescribePassSummary(txPassInfo);
         }
        );
@@ -2040,6 +2069,11 @@ namespace SkyRoof
 
       SaveFrameToFile(frame, addr, frameText, snapshot);
 
+      var parent = routing.ToImage ? txPassInfo.LastImageNode
+        : routing.ToVoice ? txPassInfo.LastVoiceNode : null;
+      PersistFrame(frame, snapshot, txPassInfo, frameNode, addr, addrLen, frameText, routing, imageCheck,
+        NodeDbId(parent));
+
       // the pipeline may have locked a blind FSK burst's actual deviation/baud while decoding this frame — refresh
       // the tooltip (so it shows the values actually used) and the gear (which turns green on such a finding). only
       // for the currently selected transmitter's decoder, so a late frame from a previous transmitter can't overwrite it.
@@ -2055,10 +2089,15 @@ namespace SkyRoof
       // carry no id anybody can trust, and the assemblers only ever fill one transfer at a time anyway.
       // A type-matching frame that arrives before any such node exists — the opening fragment of a picture
       // failing its CRC, say — falls back to the pass node, which is where it would have gone before.
-      var parent = routing.ToImage ? txPassInfo.LastImageNode
-        : routing.ToVoice ? txPassInfo.LastVoiceNode : null;
+      if (!MatchesCurrentView(snapshot, DateTime.UtcNow))
+      {
+        PersistPassStats(txPassInfo);
+        return;
+      }
+
       if (parent != null) AddFragment(parent, frameNode);
       else AddLeaf(passNode, frameNode);
+      PersistPassStats(txPassInfo);
       if (treeView1.SelectedNode == passNode) richTextBox1.Text = DescribePassSummary(txPassInfo);
     }
 
@@ -2139,6 +2178,7 @@ namespace SkyRoof
       string name = sat?.name ?? info.Satellite?.name ?? info.Transmitter?.Satellite?.name ?? "Unknown";
       node.Text = FormatPassTitle(info, name);
       NoteNodeTextChanged(node);
+      PersistPass(info);
     }
 
     // "** " is a display mark only. Pass identity is the TxPassInfo on the node, and the filter matches
@@ -2164,6 +2204,7 @@ namespace SkyRoof
       node.Text = FormatPassTitle(info, name);
       node.ToolTipText = "Signal parameters discovered and saved";
       NoteNodeTextChanged(node);
+      PersistPass(info);
       if (treeView1.SelectedNode == node) richTextBox1.Text = DescribePassSummary(info);
     }
 
@@ -2180,6 +2221,7 @@ namespace SkyRoof
       if (orbit > 0 && FindPassNode(snapshot, orbit) is { } existing)
       {
         existing.Info.NoteSource(snapshot.Transmitter, snapshot.SignalParams);
+        MaterializePassChildren(existing.Node, existing.Info);
         return existing;
       }
 
@@ -2188,6 +2230,7 @@ namespace SkyRoof
         if (orbit > 0)
           AdoptPassIdentity(unknown.Node, unknown.Info, snapshot.Satellite ?? snapshot.Transmitter?.Satellite, orbit);
         unknown.Info.NoteSource(snapshot.Transmitter, snapshot.SignalParams);
+        MaterializePassChildren(unknown.Node, unknown.Info);
         return unknown;
       }
 
@@ -2204,9 +2247,14 @@ namespace SkyRoof
       if (grayUntilContent) passNode.ForeColor = SystemColors.GrayText;
       passNode.Tag = txPassInfo;
       PassRoots.Add(passNode);
-      treeView1.Nodes.Add(passNode);
-      ApplyFilterAfterAdd(passNode);
-      TrackNewNode(passNode);
+      PersistPass(txPassInfo);
+      passNode.Name = txPassInfo.DbPassId.ToString();
+      if (MatchesCurrentView(snapshot, txPassInfo.StartTime))
+      {
+        treeView1.Nodes.Add(passNode);
+        ApplyFilterAfterAdd(passNode);
+        TrackNewNode(passNode);
+      }
 
       return (passNode, txPassInfo);
     }
@@ -2237,6 +2285,7 @@ namespace SkyRoof
     /// later, on the first update that gives it content — see <c>ShowSsdvImage</c>.</para></summary>
     private void AddLeaf(TreeNode passNode, TreeNode leaf, bool track = true)
     {
+      if (passNode.Tag is TxPassInfo info) MaterializePassChildren(passNode, info);
       // Collapse all asks for the list to stay shut. A later frame must not pop those passes back open.
       bool keepCollapsed = KeepPassesCollapsed
         || (!passNode.IsExpanded && passNode.Nodes.Count > 0 && treeView1.SelectedNode == passNode);
@@ -2256,6 +2305,8 @@ namespace SkyRoof
     /// </summary>
     private void AddFragment(TreeNode parent, TreeNode leaf)
     {
+      var pass = parent.Level == 0 ? parent : parent.Parent;
+      if (pass?.Tag is TxPassInfo info) MaterializePassChildren(pass, info);
       parent.Nodes.Add(leaf);
       ApplyFilterAfterAdd(leaf);
     }
@@ -2350,7 +2401,20 @@ namespace SkyRoof
         hex += $"  {i:X3}  " + string.Join(" ", payload.Skip(i).Take(8).Select(b => b.ToString("X2"))) + "\n";
       hex = "HEX:\n" + hex + "\n";
 
+      // the full deframed bytes, including any AX.25 address the ASCII/HEX views strip. kept so a later
+      // decode or a sky plot can recover what the display used to throw away
+      var rawBytes = frame.Bytes ?? [];
+      string rawHex = "";
+      for (int i = 0; i < rawBytes.Length; i += 8)
+        rawHex += $"  {i:X3}  " + string.Join(" ", rawBytes.Skip(i).Take(8).Select(b => b.ToString("X2"))) + "\n";
+      rawHex = "RAW:\n" + rawHex + "\n";
+
+      var obs = ObserveNow(snapshot.Satellite ?? snapshot.Transmitter?.Satellite);
       string meta = "META:\n" +
+        $"  Time: {ClockWidget.Stamp(DateTime.UtcNow, "yyyy-MM-dd HH:mm:ss")}\n" +
+        (snapshot.Orbit > 0 ? $"  Orbit: {snapshot.Orbit}\n" : "") +
+        (obs.Elevation is double el ? $"  Elevation: {el:F1}°\n" : "") +
+        (obs.Azimuth is double az ? $"  Azimuth: {az:F1}°\n" : "") +
         $"  Bytes: {frame.Length}\n" +
         $"  CFO: {frame.CfoHz:F1} Hz\n" +
         $"  SNR: {frame.SnrDb:F1} dB\n" +
@@ -2360,7 +2424,7 @@ namespace SkyRoof
         $"  Erasures: {frame.ErasedBytes}\n\n" +
         DescribeSignalParamsMeta(snapshot);
 
-      return tlm + asc + hex + meta;
+      return tlm + asc + hex + rawHex + meta;
     }
 
     // the telemetry format for a frame: the manual override (only for the current transmitter's decoder), else
@@ -2457,10 +2521,16 @@ namespace SkyRoof
     {
       var (passNode, txPassInfo) = EnsureCurrentPassNode(snapshot);
 
-      bool isNew = !imageNodes.TryGetValue(evt.ImageId, out TreeNode? node);
+      bool isNew = !imageNodes.TryGetValue(evt.ImageId, out TreeNode? node) || NodeDetached(node);
+      long? existingId = NodeDbId(node);
       if (isNew)
       {
         node = new TreeNode { ContextMenuStrip = ImageMenu };
+        if (existingId is long id)
+        {
+          node.Name = id.ToString();
+          RemoveNodeNamed(passNode, node.Name);
+        }
         node.Tag = new SstvImageInfo(snapshot, evt, firstSeen, startElevationDeg);
         imageNodes[evt.ImageId] = node;
         txPassInfo.ImageCount++;
@@ -2479,6 +2549,10 @@ namespace SkyRoof
       if (savedPath != null) info.SavedPath = savedPath;
       node.Text = $"{ClockWidget.Stamp(info.FirstSeen, "HH:mm:ss")}  {evt.Mode}  {evt.ValidRows}/{evt.Image.Height} rows";
       NoteNodeTextChanged(node);
+      PersistMedia(TelemetryEntryKind.Sstv, snapshot, txPassInfo, node, info.FirstSeen, savedPath ?? info.SavedPath,
+        savedPath == null ? null : Path.ChangeExtension(savedPath, ".json"), info.Describe(),
+        new { evt.Mode, evt.FromVis, evt.ValidRows, evt.Image.Width, evt.Image.Height, startElevationDeg },
+        existingId ?? NodeDbId(node));
       if (ImageBox.Image == oldBitmap) ImageBox.Image = info.Bitmap;
       oldBitmap?.Dispose();
 
@@ -2681,6 +2755,7 @@ namespace SkyRoof
     // nothing to write at all, which follows the Combine toggle - see CanSave.
     private void ImageMenu_Opening(object sender, System.ComponentModel.CancelEventArgs e)
     {
+      if (treeView1.SelectedNode != null) EnsureStoredNodeReady(treeView1.SelectedNode);
       var info = treeView1.SelectedNode?.Tag as IImageNodeInfo;
       SaveImageMNU.Enabled = info?.CanSave == true;
       OpenImageMNU.Enabled = info?.SavedPath != null && File.Exists(info.SavedPath);
@@ -2805,10 +2880,16 @@ namespace SkyRoof
     {
       var (passNode, txPassInfo) = EnsureCurrentPassNode(snapshot);
 
-      bool isNew = !imageNodes.TryGetValue(product.ImageId, out TreeNode? node);
+      bool isNew = !imageNodes.TryGetValue(product.ImageId, out TreeNode? node) || NodeDetached(node);
+      long? existingId = NodeDbId(node);
       if (isNew)
       {
         node = new TreeNode { ContextMenuStrip = ImageMenu };
+        if (existingId is long id)
+        {
+          node.Name = id.ToString();
+          RemoveNodeNamed(passNode, node.Name);
+        }
         node.Tag = new SsdvImageInfo(snapshot, product);
         imageNodes[product.ImageId] = node;
         txPassInfo.ImageCount++;
@@ -2834,6 +2915,9 @@ namespace SkyRoof
         : $"{ClockWidget.Stamp(info.FirstSeen, "HH:mm:ss")}  Image {product.ImageId}  " +
           $"{product.FragmentsReceived}/{product.FragmentsExpected} fragments";
       NoteNodeTextChanged(node);
+      PersistMedia(TelemetryEntryKind.Ssdv, snapshot, txPassInfo, node, info.FirstSeen, info.SavedPath, info.SidecarPath,
+        info.Describe(), new { product.ImageId, product.Source, product.Width, product.Height, product.FragmentsReceived, product.FragmentsExpected, product.Complete },
+        existingId ?? NodeDbId(node));
 
       // Coalesce the decodes. A Geoscan pass delivers around nine fragments a second and every one of
       // them used to cost a full 800x600 JPEG decode on the UI thread. One picture a second is as fast
@@ -3042,10 +3126,16 @@ namespace SkyRoof
     {
       var (passNode, txPassInfo) = EnsureCurrentPassNode(snapshot);
 
-      bool isNew = !voiceNodes.TryGetValue(product.FirstNumber, out TreeNode? node);
+      bool isNew = !voiceNodes.TryGetValue(product.FirstNumber, out TreeNode? node) || NodeDetached(node);
+      long? existingId = NodeDbId(node);
       if (isNew)
       {
         node = new TreeNode { ContextMenuStrip = VoiceMenu };
+        if (existingId is long id)
+        {
+          node.Name = id.ToString();
+          RemoveNodeNamed(passNode, node.Name);
+        }
         node.Tag = new VoiceMessageInfo(snapshot, product);
         voiceNodes[product.FirstNumber] = node;
         AddLeaf(passNode, node);
@@ -3062,6 +3152,10 @@ namespace SkyRoof
       node.Text = $"{ClockWidget.Stamp(info.FirstSeen, "HH:mm:ss")}  Voice  " +
         $"{product.SubFramesReceived} sub-frames, {product.DurationSeconds:0.0} s";
       NoteNodeTextChanged(node);
+      PersistMedia(TelemetryEntryKind.Voice, snapshot, txPassInfo, node, info.FirstSeen, info.SavedPath,
+        info.SavedPath == null ? null : Path.ChangeExtension(info.SavedPath, ".json"), info.Describe(),
+        new { product.DurationSeconds, product.SampleRate, product.FirstNumber, product.LastNumber, product.SubFramesReceived, product.SubFramesExpected, product.Complete },
+        existingId ?? NodeDbId(node));
 
       // an accepted sub-frame is real content: un-gray the pass entry the way a valid frame does
       if (!txPassInfo.HasValidFrame)
@@ -3106,27 +3200,40 @@ namespace SkyRoof
     private void VoiceMenu_Opening(object sender, System.ComponentModel.CancelEventArgs e)
     {
       var info = treeView1.SelectedNode?.Tag as VoiceMessageInfo;
-      OpenVoiceMNU.Enabled = info?.SavedPath != null && File.Exists(info.SavedPath);
+      var restored = treeView1.SelectedNode?.Tag as RestoredVoiceInfo;
+      string? path = info?.SavedPath ?? restored?.Entry.FilePath;
+      OpenVoiceMNU.Enabled = path != null && File.Exists(path);
     }
 
     private void PlayVoiceMNU_Click(object sender, EventArgs e)
     {
       if (treeView1.SelectedNode?.Tag is VoiceMessageInfo info) PlayVoice(info);
+      else if (treeView1.SelectedNode?.Tag is RestoredVoiceInfo restored) PlayRestoredVoice(restored);
     }
 
     private void SaveVoiceMNU_Click(object sender, EventArgs e)
     {
-      if (treeView1.SelectedNode?.Tag is not VoiceMessageInfo info) return;
-      using var dlg = new SaveFileDialog { Filter = "WAV audio|*.wav", FileName = info.SaveFileName };
-      if (dlg.ShowDialog() == DialogResult.OK) File.WriteAllBytes(dlg.FileName, info.Product.Wav);
+      if (treeView1.SelectedNode?.Tag is VoiceMessageInfo info)
+      {
+        using var dlg = new SaveFileDialog { Filter = "WAV audio|*.wav", FileName = info.SaveFileName };
+        if (dlg.ShowDialog() == DialogResult.OK) File.WriteAllBytes(dlg.FileName, info.Product.Wav);
+        return;
+      }
+      if (treeView1.SelectedNode?.Tag is RestoredVoiceInfo restored && restored.Entry.FilePath != null && File.Exists(restored.Entry.FilePath))
+      {
+        using var dlg = new SaveFileDialog { Filter = "WAV audio|*.wav", FileName = Path.GetFileName(restored.Entry.FilePath) };
+        if (dlg.ShowDialog() == DialogResult.OK) File.Copy(restored.Entry.FilePath, dlg.FileName, true);
+      }
     }
 
     private void OpenVoiceMNU_Click(object sender, EventArgs e)
     {
-      if (treeView1.SelectedNode?.Tag is not VoiceMessageInfo info || info.SavedPath == null) return;
+      string? path = treeView1.SelectedNode?.Tag is VoiceMessageInfo info ? info.SavedPath
+        : (treeView1.SelectedNode?.Tag as RestoredVoiceInfo)?.Entry.FilePath;
+      if (path == null) return;
       try
       {
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(info.SavedPath) { UseShellExecute = true });
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
       }
       catch (Exception ex)
       {
@@ -3413,6 +3520,15 @@ namespace SkyRoof
       info.Pending = null;   // the open line just closed into this completed entry
       if (info.Node != null) NoteNodeTextChanged(info.Node);
       if (treeView1.SelectedNode == info.Node) RenderFmTranscript(info);
+      if (info.Node != null)
+      {
+        var pass = info.Node.Parent?.Tag as TxPassInfo;
+        if (pass != null)
+          PersistMedia(TelemetryEntryKind.Fm, info.Snapshot, pass, info.Node, DateTime.UtcNow, null, null,
+            string.Join("\n", info.Lines.Select(l => l.Text)),
+            new { Lines = info.Lines.Select(l => new { l.Text, l.StartSeconds }) },
+            NodeDbId(info.Node));
+      }
     }
 
     private void UpdateFmPending(FmTranscriptLine pending, FmTranscriptInfo info)
@@ -3500,7 +3616,8 @@ namespace SkyRoof
 
     private void richTextBox1_MouseMove(object sender, MouseEventArgs e)
     {
-      if (CurrentVoice != null) { richTextBox1.Cursor = Cursors.Hand; return; }
+      if (CurrentVoice != null || treeView1.SelectedNode?.Tag is RestoredVoiceInfo)
+      { richTextBox1.Cursor = Cursors.Hand; return; }
 
       var (completed, pending) = FmLineAt(e.Location);
       richTextBox1.Cursor = completed != null || pending ? Cursors.Hand : Cursors.Default;
@@ -3511,6 +3628,7 @@ namespace SkyRoof
       // the whole pane is the play button for a voice message, so there is no hit-testing to do — unlike
       // a transcript, which is a list of separately playable lines
       if (CurrentVoice != null) { PlayVoice(CurrentVoice); return; }
+      if (treeView1.SelectedNode?.Tag is RestoredVoiceInfo restored) { PlayRestoredVoice(restored); return; }
 
       var (completed, pending) = FmLineAt(e.Location);
       if (completed != null)
@@ -3762,6 +3880,8 @@ namespace SkyRoof
       // and the voice routing, which the same click handler serves — only one of the two can be armed
       CurrentVoice = null;
 
+      EnsureStoredNodeReady(node);
+
       if (node.Tag is IImageNodeInfo imageInfo)
       {
         DisplayImageInfo(imageInfo);
@@ -3772,6 +3892,13 @@ namespace SkyRoof
       {
         CurrentVoice = voiceInfo;
         DisplayVoiceInfo(voiceInfo);
+        return;
+      }
+
+      if (node.Tag is RestoredVoiceInfo restoredVoice)
+      {
+        ShowTelemetryText();
+        richTextBox1.Text = restoredVoice.Describe() + "\r\nClick here to play.";
         return;
       }
 
@@ -3787,19 +3914,16 @@ namespace SkyRoof
         var info = node.Tag as TxPassInfo;
         richTextBox1.Text = DescribePassSummary(info!);
       }
+      else if (node.Tag is TelemetryEntryRecord stored)
+        richTextBox1.Text = StoredFrameDetail(stored);
       else
-        richTextBox1.Text = (string)node!.Tag!;
+        richTextBox1.Text = node.Tag as string ?? "";
     }
 
-    private void ClearAllMNU_Click(object sender, EventArgs e)
+    private void treeView1_BeforeExpand(object? sender, TreeViewCancelEventArgs e)
     {
-      Current = null;
-      ShowTelemetryText();
-      ImageBox.Image = null;
-      richTextBox1.Clear();
-      HiddenNodes.Clear();
-      PassRoots.Clear();
-      treeView1.Nodes.Clear();
+      if (e.Node?.Tag is TxPassInfo info)
+        MaterializePassChildren(e.Node, info);
     }
 
     //----------------------------------------------------------------------------------------------
@@ -3839,17 +3963,23 @@ namespace SkyRoof
 
     private void SearchTree()
     {
-      AppliedFilterQuery = FilterBox.Text.Trim();
-      UpdateFilterClearButton();
-      ApplyTreeFilter();
+      RunWithWaitCursor(() =>
+      {
+        AppliedFilterQuery = FilterBox.Text.Trim();
+        UpdateFilterClearButton();
+        ApplyTreeFilter();
+      });
     }
 
     private void ClearTreeFilter()
     {
-      AppliedFilterQuery = "";
-      if (FilterBox.TextLength > 0) FilterBox.Clear();
-      else UpdateFilterClearButton();
-      ApplyTreeFilter();
+      RunWithWaitCursor(() =>
+      {
+        AppliedFilterQuery = "";
+        if (FilterBox.TextLength > 0) FilterBox.Clear();
+        else UpdateFilterClearButton();
+        ApplyTreeFilter();
+      });
     }
 
     // true after Collapse all, until Expand all. One pass the operator opens by hand stays open; the rest
@@ -3888,6 +4018,7 @@ namespace SkyRoof
       {
         RestoreHiddenNodes();
         if (!FilterActive) return;
+        MaterializeAllPasses();
 
         string q = AppliedFilterQuery;
         foreach (var root in PassRoots.ToArray())
@@ -3903,6 +4034,7 @@ namespace SkyRoof
 
     private bool FilterNode(TreeNode node, string q)
     {
+      if (node.Tag is TxPassInfo info) MaterializePassChildren(node, info);
       if (NodeMatches(node, q)) return true;
 
       bool any = false;
@@ -4030,6 +4162,8 @@ namespace SkyRoof
         TxPassInfo pass => PassMatches(pass, q),
         IImageNodeInfo image => ContainsIgnoreCase(image.Describe(), q),
         VoiceMessageInfo voice => ContainsIgnoreCase(voice.Describe(), q),
+        RestoredVoiceInfo restoredVoice => ContainsIgnoreCase(restoredVoice.Describe(), q),
+        TelemetryEntryRecord stored => ContainsIgnoreCase(stored.DetailText, q) || ContainsIgnoreCase(stored.NodeText, q),
         FmTranscriptInfo fm => FmMatches(fm, q),
         _ => false
       };

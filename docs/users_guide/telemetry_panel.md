@@ -94,6 +94,21 @@ supported transmitter is selected, frames are decoded automatically and appear i
   open again until you click Expand all. Opening one pass leaves the others collapsed. Picture and
   voice fragments stay folded either way.
 
+- The **view** controls above the tree choose how the stored telemetry is listed. **View by date**
+  groups every satellite together, as the panel always has. **View by satellite** shows only the
+  satellite chosen in the list below it; that list contains the satellites SkyRoof currently has
+  telemetry for. The age list hides older entries while you browse: **7 days** is the default, and
+  **1 day**, **14 days**, **30 days**, and **All** are also available. Changing the age list reloads
+  the pass list; open a pass to see its frames. Search still looks through the stored frames.
+  These view choices are remembered when SkyRoof closes and restored the next time the panel opens.
+
+- The **bar-graph button** beside the expand and collapse buttons draws a sky-map heatmap of the
+  successfully decoded packets that are currently visible. Each packet is placed by the azimuth and
+  elevation stored with the frame, and a spot on the sky is hotter where more packets arrived. Empty
+  or cold regions are where the antenna sees fewer packets, which can mean a blocked view or weaker
+  reception. Frames imported from older logs often have no azimuth or elevation, so they are left
+  off the map.
+
 - The **detail pane** on the right shows the contents of the pass or frame selected in the tree.
 
 ## Signal Details
@@ -203,11 +218,13 @@ save are not sent retroactively. Transmitters you have not edited are unaffected
 
 ## Passes and Frames
 
-The frames are grouped by pass. Each top-level node in the tree is one pass of one transmitter,
-labeled with the start time, satellite name, and transmitter description. A pass node is created as
-soon as the first burst is detected and stays grayed out until the first valid frame is decoded.
-When Auto-Detect Telemetry learns the format and saves it, that pass is marked with `**` in front
-of the time. Hover the name, or select the pass, to read that the parameters were saved.
+Decoded telemetry is stored in `Telemetry.db` in the [data folder](data_folder.md), so the tree is
+filled again from that database when the panel opens. The frames are grouped by pass. Each top-level
+node in the tree is one pass of one transmitter, labeled with the start time, satellite name, and
+transmitter description. A pass node is created as soon as the first burst is detected and stays
+grayed out until the first valid frame is decoded. When Auto-Detect Telemetry learns the format and
+saves it, that pass is marked with `**` in front of the time. Hover the name, or select the pass, to
+read that the parameters were saved.
 
 Each child node is a single decoded frame, labeled with the time of arrival, the frame length in
 bytes, and, for AX.25 frames, the source and destination addresses. The newest pass is expanded
@@ -237,8 +254,11 @@ Select a **frame** node to see its full contents:
   the callsign beacon. The section is omitted when none of these apply;
 - **ASCII** — the frame bytes rendered as text;
 - **HEX** — a hex dump of the frame bytes;
-- **META** — the carrier frequency offset (CFO), signal-to-noise ratio (SNR), CRC check result, and
-  the number of corrected bits and erased bytes from forward error correction.
+- **RAW** — a hex dump of the full deframed payload, including any AX.25 address bytes that ASCII
+  and HEX leave out;
+- **META** — the receive time, orbit number, satellite elevation and azimuth, carrier frequency
+  offset (CFO), signal-to-noise ratio (SNR), CRC check result, and the number of corrected bits and
+  erased bytes from forward error correction.
 
 ## Sharing the Frames
 
@@ -249,7 +269,11 @@ As each frame is decoded it is also, depending on the
 - sent to any client connected to the KISS-over-TCP server;
 - uploaded to the [SatNOGS DB](https://db.satnogs.org/).
 
-## Clearing the List
+## Deleting Telemetry
 
-Right-click anywhere in the tree and choose **Clear All** to remove all passes and frames from the
-panel. This clears only the display; frames already saved to file or uploaded are not affected.
+Right-click a pass, frame, image, or voice message and choose **Delete** to remove that item from
+the database. Deleting an image or voice message also deletes its saved file. Frames already
+written to the optional daily log or uploaded to SatNOGS are not affected.
+
+Age and size limits for the database are set on the Telemetry page of Settings; see
+[Setting Up Telemetry Decoding](setting_up_telemetry_decoding.md#decoder-settings).
