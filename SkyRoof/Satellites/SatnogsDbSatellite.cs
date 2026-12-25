@@ -196,6 +196,17 @@ namespace SkyRoof
     internal SatelliteTracker Tracker { get => tracker ??= new SatelliteTracker(Tle); }
     private SatelliteTracker? tracker;
 
+    internal void ApplyTle(SatnogsDbTle tle)
+    {
+      Tle = tle;
+      tracker = null;
+      if (tle.norad_cat_id is int norad)
+        norad_cat_id = norad;
+      else if (tle.tle1 != null && tle.tle1.Length >= 7)
+        try { norad_cat_id = SatelliteTracker.ParseCatalogNumber(tle.tle1.Substring(2, 5)); }
+        catch (Exception) { }
+    }
+
 
     private List<string> FormatTransmitters()
     {

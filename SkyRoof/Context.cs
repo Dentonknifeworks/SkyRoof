@@ -12,10 +12,12 @@ namespace SkyRoof
 
     // data
     public Settings Settings = new();
+    public MonitoredSatellitesStore MonitoredSatellites = new();
     public SatnogsDb SatnogsDb;
     public GroupSatellitePasses GroupPasses;
     public HamSatellitePasses HamPasses;
     public SdrSatellitePasses SdrPasses;
+    public MonitoredSatellitePasses MonitoredPasses;
     public AmsatStatusLoader AmsatStatusLoader = new();
     public LoggerInterface LoggerInterface;
 
@@ -25,6 +27,7 @@ namespace SkyRoof
     public FrequencyWidget FrequencyControl;
     public RotatorWidget RotatorControl;
     public SatellitePhotoWidget SatellitePhotoWidget;
+    public AutoMonitorBannerWidget AutoMonitorBannerWidget;
 
     // panels
     public GroupViewPanel? GroupViewPanel;
@@ -34,6 +37,7 @@ namespace SkyRoof
     public SkyViewPanel? SkyViewPanel;
     public EarthViewPanel? EarthViewPanel;
     public TransmittersPanel? TransmittersPanel;
+    public MonitoredSatellitesPanel? MonitoredSatellitesPanel;
     public WaterfallPanel? WaterfallPanel;
     public QsoEntryPanel? QsoEntryPanel;
     public Ft4ConsolePanel? Ft4ConsolePanel;
@@ -54,6 +58,7 @@ namespace SkyRoof
     public readonly Announcer Announcer = new();
     public readonly AutoSelector AutoSelector = new();
     public UdpStreamSender UdpStreamSender = new();
+    public AutoRecorder AutoRecorder;
     public readonly KissServer KissServer = new();
 
     public void ClosePanels()
@@ -65,6 +70,7 @@ namespace SkyRoof
       TimelinePanel?.Close();
       SkyViewPanel?.Close();
       EarthViewPanel?.Close();
+      MonitoredSatellitesPanel?.Close();
       TransmittersPanel?.Close();
       WaterfallPanel?.Close();
       QsoEntryPanel?.Close();

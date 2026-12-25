@@ -58,14 +58,14 @@ namespace SkyRoof
 
     public void SetSatellite(SatnogsDbSatellite? sat)
     {
-      if (sat == Path?.Satellite) return;
+      if (sat?.sat_id == Path?.Satellite?.sat_id) return;
 
       engine?.StopRotation();
 
       if (sat == null)
         Path = null;
       else
-        SetPass(ctx.HamPasses.GetNextPass(sat));
+        SetPass(ctx.HamPasses.GetCurrentOrNextPass(sat));
     }
 
     public void SetPass(SatellitePass? pass)
@@ -76,15 +76,35 @@ namespace SkyRoof
         && pass.Satellite.sat_id == Path.Pass.Satellite.sat_id
         && pass.OrbitNumber == Path.Pass.OrbitNumber) return;
 
-      Path = pass == null ? null : Path = new(pass, ctx.Settings.Rotator, AntBearing);
+      // mid-pass GetNextPass can roll to the *next* orbit (AOS still in the future, elevation ~0).
+      // swapping onto that pass unchecks Track and sends the antenna to 0° el — looks like a home.
+      if (pass != null && Path?.Pass != null
+        && pass.Satellite.sat_id == Path.Pass.Satellite.sat_id
+        && DateTime.UtcNow < Path.Pass.EndTime
+        && pass.StartTime > DateTime.UtcNow)
+        return;
 
-      ResetUi();
+      bool keepTracking = TrackCheckbox.Checked
+        && pass != null
+        && Path?.Satellite?.sat_id == pass.Satellite.sat_id;
+
+      Path = pass == null ? null : new(pass, ctx.Settings.Rotator, AntBearing);
+
+      ResetUi(preserveTracking: keepTracking);
       Advance();
       // show black LED if no satellite
       ctx.MainForm.ShowRotatorStatus();
-
       UpdatePathOptimizerForm();
       toolTip1.SetToolTip(TrackCheckbox, $"Track {pass?.Satellite?.name} orbit {pass?.OrbitNumber}");
+    }
+
+    public void Park()
+    {
+      if (engine == null || !ctx.Settings.Rotator.Enabled) return;
+
+      var sett = ctx.Settings.Rotator;
+      var bearing = new Bearing(sett.ParkAzimuth * Trig.RinD, sett.ParkElevation * Trig.RinD);
+      RotateTo(bearing);
     }
 
     internal void Advance()
@@ -92,7 +112,11 @@ namespace SkyRoof
       if (Path == null) return;
 
       SatBearing = Path.GetSatelliteBearing()?.Normalize();
-      if (SatBearing == null) StopRotation();
+      if (SatBearing == null)
+      {
+        ClearDisplayLabels();
+        return;
+      }
 
       BearingToUi();
       ctx.Announcer.AnnouncePosition(SatBearing);
@@ -134,6 +158,13 @@ namespace SkyRoof
     public void TrackPass(SatellitePass? pass)
     {
       if (engine == null || pass == null) return;
+
+      // already on this pass with tracking on: do not rebuild from AntBearing. a park/read of 0,0
+      // would re-optimize a path that starts at the origin and the next P command homes.
+      if (TrackCheckbox.Checked && Path?.Pass != null
+        && pass.Satellite.sat_id == Path.Pass.Satellite.sat_id
+        && pass.OrbitNumber == Path.Pass.OrbitNumber)
+        return;
 
       Path = new(pass, ctx.Settings.Rotator, AntBearing);
       TrackCheckbox.Enabled = true;
@@ -203,7 +234,7 @@ namespace SkyRoof
         }
       }
       else
-        StopRotation();
+        engine?.StopRotation();
 
       // update color
       BearingToUi();
@@ -216,7 +247,15 @@ namespace SkyRoof
       StopRotation();
     }
 
-    private void ResetUi()
+    private void ResetUi(bool preserveTracking = false)
+    {
+      ClearDisplayLabels();
+      if (!preserveTracking)
+        TrackCheckbox.Checked = false;
+      TrackCheckbox.Enabled = ctx.Settings.Rotator.Enabled && Path != null;
+    }
+
+    private void ClearDisplayLabels()
     {
       SatelliteAzimuthLabel.ForeColor = Color.Gray;
       SatelliteElevationLabel.ForeColor = Color.Gray;
@@ -225,15 +264,16 @@ namespace SkyRoof
       SatelliteElevationLabel.Text = "0°";
       AntennaAzimuthLabel.Text = "---";
       AntennaElevationLabel.Text = "---";
-
-      TrackCheckbox.Checked = false;
-      TrackCheckbox.Enabled = ctx.Settings.Rotator.Enabled && Path != null;
     }
 
     private void BearingToUi()
     {
       var realSatBearing = Path?.GetRealSatelliteBearing();
-      if (realSatBearing == null || SatBearing == null) { ResetUi(); return; }
+      if (realSatBearing == null || SatBearing == null)
+      {
+        ClearDisplayLabels();
+        return;
+      }
 
       Color satColor = TrackCheckbox.Checked ? Color.Aqua : Color.Teal;
 
@@ -315,6 +355,12 @@ namespace SkyRoof
     private void UpdatePathOptimizerForm()
     {
       dialog.UpdateContents(Path);
+    }
+
+    private static bool IsSamePass(SatellitePass? a, SatellitePass? b)
+    {
+      if (a == null || b == null) return false;
+      return a.Satellite.sat_id == b.Satellite.sat_id && a.OrbitNumber == b.OrbitNumber;
     }
   }
 }

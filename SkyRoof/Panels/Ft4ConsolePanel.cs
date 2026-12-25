@@ -51,6 +51,11 @@ namespace SkyRoof
 
       Sequencer = new(ctx.Settings.User.Call, ctx.Settings.User.Square);
 
+      SplitContainer.SplitterMoved += SplitContainer_SplitterMoved;
+      // Resize runs inside layout, and a SplitterDistance set from there is discarded. Queue the
+      // restore so it runs after the dock pane has its real height.
+      SplitContainer.Resize += (_, _) => QueueRestoreBottomPane();
+
       ApplySettings();
 
       // disable mousewheel on the spinners
@@ -58,9 +63,66 @@ namespace SkyRoof
       TxSpinner.MouseWheel += (o, e) => ((HandledMouseEventArgs)e).Handled = true;
     }
 
+    private bool restoringBottomPane;
+    private bool restoreQueued;
+
     private void Ft4ConsolePanel_Shown(object sender, EventArgs e)
     {
-      SplitContainer.SplitterDistance = ctx.Settings.Ft4Console.SplitterDistance;
+      QueueRestoreBottomPane();
+    }
+
+    private void QueueRestoreBottomPane()
+    {
+      if (restoreQueued || IsDisposed || !IsHandleCreated) return;
+      restoreQueued = true;
+      BeginInvoke(ApplyBottomPaneAfterLayout);
+    }
+
+    // The lower pane is the one the user sized. A stored height that covers the whole console is not a
+    // splitter position — layout reports that before the split exists — so fall back to the designer pane.
+    private void ApplyBottomPaneAfterLayout()
+    {
+      restoreQueued = false;
+      if (IsDisposed || SplitContainer.IsDisposed) return;
+
+      int available = SplitContainer.ClientSize.Height - SplitContainer.SplitterWidth;
+      int minWaterfall = Math.Max(SplitContainer.Panel1MinSize, 80);
+      int maxBottom = available - minWaterfall;
+      if (maxBottom < SplitContainer.Panel2MinSize) return;
+
+      int saved = ctx.Settings.Ft4Console.BottomPaneHeight;
+      if (saved <= SplitContainer.Panel2MinSize || saved > maxBottom)
+        saved = Math.Min(263, maxBottom);
+      saved = Math.Clamp(saved, SplitContainer.Panel2MinSize, maxBottom);
+
+      int distance = available - saved;
+      if (SplitContainer.SplitterDistance == distance) return;
+
+      restoringBottomPane = true;
+      try
+      {
+        // FixedPanel.Panel2 ignores a distance set while it still remembers the previous lower-pane
+        // height. Drop the pin, place the splitter, then pin the lower pane at the height just applied.
+        SplitContainer.FixedPanel = FixedPanel.None;
+        SplitContainer.SplitterDistance = distance;
+        SplitContainer.FixedPanel = FixedPanel.Panel2;
+      }
+      finally
+      {
+        restoringBottomPane = false;
+      }
+    }
+
+    private void SplitContainer_SplitterMoved(object? sender, SplitterEventArgs e)
+    {
+      if (restoringBottomPane || IsDisposed) return;
+      // layout and shutdown move the splitter too, and Panel2 is still the whole console then
+      if (Control.MouseButtons != MouseButtons.Left) return;
+
+      int available = SplitContainer.ClientSize.Height - SplitContainer.SplitterWidth;
+      int bottom = available - e.SplitY;
+      if (bottom <= SplitContainer.Panel2MinSize || e.SplitY < SplitContainer.Panel1MinSize) return;
+      ctx.Settings.Ft4Console.BottomPaneHeight = bottom;
     }
 
     private void Ft4ConsolePanel_FormClosing(object sender, FormClosingEventArgs e)
@@ -68,7 +130,6 @@ namespace SkyRoof
       Log.Information("Closing Ft4ConsolePanel");
       ctx.Ft4ConsolePanel = null;
       ctx.MainForm.Ft4ConsoleMNU.Checked = false;
-      ctx.Settings.Ft4Console.SplitterDistance = SplitContainer.SplitterDistance;
 
       Sender?.Dispose();
       Sender = null;
@@ -252,7 +313,10 @@ namespace SkyRoof
       {
         Sender.StartSending();
         if (Sender.Mode == SenderMode.Sending) // no sending if was tuning 
+        {
           TxCountdown = ctx.Settings.Ft4Console.Transmit.TxWatchDog * 4;
+          StopAutoTuningForTransmit();
+        }
       }
 
       UpdateTxButtons();
@@ -271,7 +335,11 @@ namespace SkyRoof
       if (Sender.Mode == SenderMode.Tuning)
         Sender.Stop();
       else
+      {
         Sender.StartTuning();
+        if (Sender.Mode == SenderMode.Tuning)
+          StopAutoTuningForTransmit();
+      }
 
       UpdateTxButtons();
     }
@@ -321,6 +389,13 @@ namespace SkyRoof
 
       MessageBox.Show("FT4 transmit is not enabled in Settings.", "SkyRoof", MessageBoxButtons.OK, MessageBoxIcon.Information);
       return false;
+    }
+
+    // transmitting means the operator is using this satellite; stop auto-tuning so it cannot
+    // switch away (rotator tracking stays on if it was already following).
+    private void StopAutoTuningForTransmit()
+    {
+      ctx.MainForm?.SetAutoMonitorEnabled(false);
     }
 
     private void TxSpinner_ValueChanged(object sender, EventArgs e)
@@ -620,6 +695,8 @@ namespace SkyRoof
       Sender.SetMessage(Sequencer.Message!);
       if (wasSending && oddChanged) Sender.Stop();
       Sender.StartSending();
+      if (Sender.Mode == SenderMode.Sending)
+        StopAutoTuningForTransmit();
       TxCountdown = ctx.Settings.Ft4Console.Transmit.TxWatchDog * NativeFT4Coder.TIME_SLOTS_PER_MINUTE;
 
       TxMessageLabel.Text = Sequencer.Message!;

@@ -69,22 +69,33 @@ namespace SkyRoof
       // select group or default
       var sett = ctx.Settings.Satellites;
       var group = sett.SatelliteGroups.First(g => g.Id == sett.SelectedGroupId);
-      Items = group.SatelliteIds.Select(id => ItemFromSat(ctx.SatnogsDb.GetSatellite(id))).ToArray();
+      Items = group.SatelliteIds
+        .Select(id => ctx.SatnogsDb.GetSatellite(id))
+        .Where(s => s != null)
+        .Cast<SatnogsDbSatellite>()
+        .Select(ItemFromSat)
+        .ToArray();
       ShowAmsatStatuses();
 
-      PopulateListView();
+      listView1.VirtualListSize = Items.Length;
+      listView1.Invalidate();
 
       ShowSelectedSat();
       GroupNameLabel.Text = $"Group:   {group.Name}";
     }
 
-    // fill the (non-virtual) list from the Items array, preserving its order
-    private void PopulateListView()
+    private bool TryGetSelectedItem(out ItemData data)
     {
-      listView1.BeginUpdate();
-      listView1.Items.Clear();
-      listView1.Items.AddRange(Items);
-      listView1.EndUpdate();
+      data = null!;
+      if (Items == null || Items.Length == 0) return false;
+      if (listView1.SelectedIndices.Count == 0) return false;
+
+      int idx = listView1.SelectedIndices[0];
+      if (idx < 0 || idx >= Items.Length) return false;
+      if (Items[idx].Tag is not ItemData itemData) return false;
+
+      data = itemData;
+      return true;
     }
 
     private ListViewItem ItemFromSat(SatnogsDbSatellite sat)
@@ -114,6 +125,8 @@ namespace SkyRoof
 
     public void ShowSelectedSat()
     {
+      if (Items == null) return;
+
       var selectedSat = ctx.SatelliteSelector.SelectedSatellite;
 
       foreach (var item in Items)
@@ -164,12 +177,15 @@ namespace SkyRoof
 
     public void UpdatePassTimes()
     {
+      if (Items == null || Items.Length == 0) return;
+
       var now = DateTime.UtcNow;
       bool changed = false;
 
       foreach (var item in Items)
       {
-        var data = item.Tag as ItemData;
+        if (item?.Tag is not ItemData data) continue;
+        if (item.SubItems.Count < 4) continue;
         if (data.Pass == null || data.Pass.EndTime < now)
         {
           // re-sort only when the next-pass orbit number actually changes,
@@ -213,7 +229,7 @@ namespace SkyRoof
         case 3: Items = Items.OrderBy(item => ((ItemData)item.Tag!).Pass?.MaxElevation).ToArray(); break;
       }
 
-      PopulateListView();
+      listView1.Invalidate();
     }
 
 
@@ -222,6 +238,18 @@ namespace SkyRoof
     //----------------------------------------------------------------------------------------------
     //                                        events
     //----------------------------------------------------------------------------------------------
+    private void listView1_RetrieveVirtualItem(object sender, RetrieveVirtualItemEventArgs e)
+    {
+      if (Items == null || Items.Length == 0)
+      {
+        e.Item = new ListViewItem("");
+        return;
+      }
+
+      int idx = Math.Clamp(e.ItemIndex, 0, Items.Length - 1);
+      e.Item = Items[idx];
+    }
+
     private void listView1_ColumnClick(object sender, ColumnClickEventArgs e)
     {
       SortColumn = e.Column;
@@ -231,14 +259,22 @@ namespace SkyRoof
     private void listView1_SelectedIndexChanged(object sender, EventArgs e)
     {
       if (MouseButtons == MouseButtons.Right) return;
-
-      if (listView1.SelectedIndices.Count == 0) return;
-
-      var data = (ItemData)Items[listView1.SelectedIndices[0]].Tag!;
+      if (!TryGetSelectedItem(out var data)) return;
 
       ctx.SatelliteSelector.SetSelectedSatellite(data.Sat);
       ctx.PassesPanel?.ShowPasses();
       if (data.Pass != null) ctx.SatelliteSelector.SetSelectedPass(data.Pass);
+    }
+
+    private void listView1_MouseDown(object sender, MouseEventArgs e)
+    {
+      if (e.Button != MouseButtons.Right) return;
+
+      var item = listView1.GetItemAt(e.X, e.Y);
+      if (item == null) return;
+
+      listView1.SelectedIndices.Clear();
+      item.Selected = true;
     }
 
     private void SatelliteDetailsMNU_Click(object sender, EventArgs e)
@@ -249,15 +285,33 @@ namespace SkyRoof
       SatelliteDetailsForm.ShowSatellite(ContextMenuSat, ctx.MainForm, ctx);
     }
 
-    private void contextMenuStrip1_Opening(object sender, System.ComponentModel.CancelEventArgs e)
+    private void MonitorSatelliteMNU_Click(object sender, EventArgs e)
     {
-      if (listView1.SelectedIndices.Count == 0) { e.Cancel = true; ContextMenuSat = null; return; }
-
-      ContextMenuSat = ((ItemData)Items[listView1.SelectedIndices[0]].Tag!).Sat;
+      if (ContextMenuSat == null) return;
+      ToggleMonitored(ContextMenuSat);
     }
 
-    private void GroupViewPanel_MouseClick(object sender, MouseEventArgs e)
+    private void ToggleMonitored(SatnogsDbSatellite sat)
     {
+      string? txId = ctx.SatelliteSelector.SelectedTransmitter?.uuid
+        ?? sat.Transmitters.FirstOrDefault()?.uuid;
+      ctx.MonitoredSatellites.ToggleEntry(sat, txId);
+      ctx.MonitoredPasses?.FullRebuild();
+      ctx.MonitoredSatellitesPanel?.RefreshList();
+    }
+
+    private void contextMenuStrip1_Opening(object sender, System.ComponentModel.CancelEventArgs e)
+    {
+      if (listView1.SelectedIndices.Count == 0)
+      {
+        e.Cancel = true;
+        ContextMenuSat = null;
+        return;
+      }
+
+      ContextMenuSat = ((ItemData)Items[listView1.SelectedIndices[0]].Tag!).Sat;
+      bool monitored = ctx.MonitoredSatellites.Contains(ContextMenuSat.sat_id);
+      MonitorSatelliteMNU.Text = monitored ? "Unmonitor Satellite" : "Monitor Satellite";
 
     }
 

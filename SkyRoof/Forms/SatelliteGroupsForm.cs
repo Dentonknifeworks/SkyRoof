@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -24,6 +24,7 @@ namespace SkyRoof
     private int SortColumn;
     private Context ctx;
     private bool Changed;
+    private bool UpdatingChecks;
     // shared, so we don't leak a GDI font handle per item/node (one per satellite in the whole db)
     private Font ListBoldFont, ListStrikeoutFont, TreeRegularFont, TreeStrikeoutFont;
 
@@ -73,6 +74,7 @@ namespace SkyRoof
 
       switch (column)
       {
+        // 0 = Name, 1 = NORAD, 2 = Launched, 3 = Service
         case 0:
           FilteredItems = FilteredItems.OrderBy(s => ((SatnogsDbSatellite)s.Tag).name).ToList();
           break;
@@ -100,6 +102,7 @@ namespace SkyRoof
         ]);
 
       item.Tag = sat;
+      item.Checked = IsMonitored(sat);
 
       // highlighting
 
@@ -157,10 +160,12 @@ namespace SkyRoof
     //----------------------------------------------------------------------------------------------
     private void ApplyFilter()
     {
+      UpdatingChecks = true;
       FilteredItems = AllItems.Where(IsItemVisible).ToList();
       listView1.VirtualListSize = FilteredItems.Count;
       CountLabel.Text = $"{FilteredItems.Count} of {AllItems.Count}";
       SortSatellites(SortColumn);
+      UpdatingChecks = false;
     }
 
     private bool IsItemVisible(ListViewItem item)
@@ -212,6 +217,13 @@ namespace SkyRoof
     private void listView1_ColumnClick(object sender, ColumnClickEventArgs e)
     {
       SortSatellites(e.Column);
+    }
+
+    private void listView1_ItemChecked(object sender, ItemCheckedEventArgs e)
+    {
+      if (UpdatingChecks) return;
+      if (e.Item?.Tag is not SatnogsDbSatellite sat) return;
+      SetMonitored(sat, e.Item.Checked);
     }
 
     // sat rename finished
@@ -492,6 +504,26 @@ namespace SkyRoof
 
       if (Changed && MessageBox.Show("Save changes?", "SkyRoof", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
         SaveGroups();
+    }
+
+    private bool IsMonitored(SatnogsDbSatellite sat) => IsMonitored(sat.sat_id);
+    private bool IsMonitored(string satId) => ctx.MonitoredSatellites.Contains(satId);
+
+    private void SetMonitored(SatnogsDbSatellite sat, bool monitored)
+    {
+      if (monitored)
+      {
+        if (!ctx.MonitoredSatellites.Contains(sat.sat_id))
+          ctx.MonitoredSatellites.AddEntry(sat, sat.Transmitters.FirstOrDefault()?.uuid);
+      }
+      else
+        ctx.MonitoredSatellites.RemoveEntry(sat.sat_id);
+
+      ctx.MonitoredPasses?.FullRebuild();
+      ctx.MonitoredSatellitesPanel?.RefreshList();
+
+      listView1.Invalidate();
+      Changed = true;
     }
 
 

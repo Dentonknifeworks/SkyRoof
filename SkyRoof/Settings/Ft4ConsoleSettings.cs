@@ -29,9 +29,11 @@ namespace SkyRoof
     [TypeConverter(typeof(ExpandableObjectConverter))]
     public Ft4MessagesSettings Messages { get; set; } = new ();
 
+    // Height of the lower pane, measured from the splitter the user dragged. Layout also reports the
+    // whole console height before that split exists; a value that leaves no waterfall is ignored.
     [Browsable(false)]
-    [DefaultValue(266)]
-    public int SplitterDistance { get; set; } = 266;
+    [DefaultValue(263)]
+    public int BottomPaneHeight { get; set; } = 263;
 
 
     public override string ToString() { return string.Empty; }

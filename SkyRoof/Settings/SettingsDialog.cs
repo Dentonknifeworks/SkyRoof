@@ -128,6 +128,16 @@ namespace SkyRoof
           ValidateInt(e, 60, -60);
           break;
 
+        case "SkyRoof.ModeVolumeSettings.Usb":
+        case "SkyRoof.ModeVolumeSettings.Lsb":
+        case "SkyRoof.ModeVolumeSettings.UsbData":
+        case "SkyRoof.ModeVolumeSettings.LsbData":
+        case "SkyRoof.ModeVolumeSettings.Cw":
+        case "SkyRoof.ModeVolumeSettings.Fm":
+        case "SkyRoof.ModeVolumeSettings.FmData":
+          ValidateInt(e, 40, -40);
+          break;
+
         case "SkyRoof.Ft4WaterfallSettings.Bandwidth":
           ValidateInt(e, 5000, 2000);
           break;
@@ -146,6 +156,22 @@ namespace SkyRoof
 
         case "SkyRoof.RotatorSettings.StepSize":
           ValidateFloat(e, 30, 0.01f);
+          break;
+
+        case "SkyRoof.RecordingSettings.BasebandIqMsps":
+          ValidateDouble(e, 20, 0);
+          break;
+
+        case "SkyRoof.TelemetrySettings.BackgroundDecoderLimit":
+          ValidateInt(e, TelemetrySettings.MaxBackgroundDecoderLimit, TelemetrySettings.MinBackgroundDecoderLimit);
+          break;
+
+        case "SkyRoof.TelemetrySettings.TelemetryPruneDays":
+          ValidateInt(e, TelemetrySettings.MaxPruneDays, 0);
+          break;
+
+        case "SkyRoof.TelemetrySettings.TelemetryDatabaseMaxSizeMb":
+          ValidateInt(e, TelemetrySettings.MaxDatabaseSizeMb, 0);
           break;
       }
 
@@ -195,6 +221,12 @@ namespace SkyRoof
       e.ChangedItem.PropertyDescriptor.SetValue(e.ChangedItem.Parent.Value, cleanValue);
     }
 
+    private void ValidateDouble(PropertyValueChangedEventArgs e, double max, double min = 0)
+    {
+      double cleanValue = Math.Max(min, Math.Min(max, (double)e.ChangedItem.Value));
+      e.ChangedItem.PropertyDescriptor.SetValue(e.ChangedItem.Parent.Value, cleanValue);
+    }
+
 
 
 
@@ -213,7 +245,27 @@ namespace SkyRoof
       if (ChangedFields.Exists(s => s.StartsWith("SkyRoof.KissServerSettings.")))
         ctx.MainForm.ApplyKissServerSettings();
 
-      if (ChangedFields.Exists(s => s.StartsWith("SkyRoof.AudioSettings.")))
+      if (ChangedFields.Contains("SkyRoof.TelemetrySettings.BackgroundDecode") ||
+          ChangedFields.Contains("SkyRoof.TelemetrySettings.BackgroundDecoderLimit"))
+      {
+        if (ctx.Settings.Telemetry.BackgroundDecode) ctx.TelemetryPanel?.SyncBackgroundTelemetry();
+        else ctx.TelemetryPanel?.StopBackgroundTelemetry();
+        ctx.MainForm.ShowBackgroundTelemetryStatus();
+      }
+
+      if (ChangedFields.Contains("SkyRoof.TelemetrySettings.AutoDetectTelemetry"))
+      {
+        ctx.TelemetryPanel?.UpdateTxStatus();
+        ctx.TelemetryPanel?.SyncBackgroundTelemetry();
+      }
+
+      if (ChangedFields.Contains("SkyRoof.TelemetrySettings.AutoPrune") ||
+          ChangedFields.Contains("SkyRoof.TelemetrySettings.TelemetryPruneDays") ||
+          ChangedFields.Contains("SkyRoof.TelemetrySettings.TelemetryDatabaseMaxSizeMb"))
+        ctx.TelemetryPanel?.ApplyDatabaseMaintenance();
+
+      if (ChangedFields.Exists(s => s.StartsWith("SkyRoof.AudioSettings.") ||
+                                    s.StartsWith("SkyRoof.ModeVolumeSettings.")))
         ctx.MainForm.ApplyAudioSettings();
 
       if (ChangedFields.Exists(s => s.StartsWith("SkyRoof.Announcement.Minutes")) ||

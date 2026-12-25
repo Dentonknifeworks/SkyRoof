@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -69,7 +69,8 @@ namespace SkyRoof
     protected override IEnumerable<SatnogsDbSatellite> ListSatellites()
     {
       return ctx.SatnogsDb.Satellites.Where(
-        sat => sat.Flags.HasFlag(SatelliteFlags.Vhf) || sat.Flags.HasFlag(SatelliteFlags.Uhf));
+        sat => sat.Flags.HasFlag(SatelliteFlags.Vhf) || sat.Flags.HasFlag(SatelliteFlags.Uhf) ||
+          sat.Transmitters.Any(tx => tx.IsHf()));
     }
   }
 
@@ -115,11 +116,30 @@ namespace SkyRoof
     {
       if (StartFrequency == 0 || EndFrequency == 0) return Array.Empty<SatnogsDbSatellite>();
 
+      // the same transmitter must be within the SDR range, not one above the start and another below the end
       return ctx.SatnogsDb.Satellites.Where(sat =>
-        sat.Transmitters.Any(tx => tx.DownlinkLow >= StartFrequency) &&
-        sat.Transmitters.Any(tx => tx.DownlinkLow <= EndFrequency));
+        sat.Transmitters.Any(tx => tx.DownlinkLow >= StartFrequency && tx.DownlinkLow <= EndFrequency));
     }
 }
+
+
+  //----------------------------------------------------------------------------------------------
+  //                              MonitoredSatellitePasses
+  //----------------------------------------------------------------------------------------------
+  public class MonitoredSatellitePasses : SatellitePasses
+  {
+    public MonitoredSatellitePasses(Context ctx) : base(ctx)
+    {
+      PredictionTimeSpan = TimeSpan.FromDays(2);
+    }
+
+    protected override IEnumerable<SatnogsDbSatellite> ListSatellites()
+    {
+      var ids = ctx.MonitoredSatellites.GetSatelliteIds();
+      if (ids == null || ids.Count == 0) return Array.Empty<SatnogsDbSatellite>();
+      return ids.Select(id => ctx.SatnogsDb.GetSatellite(id)).Where(s => s != null)!;
+    }
+  }
 
 
 
@@ -144,6 +164,9 @@ namespace SkyRoof
 
     public List<SatellitePass> Passes = new();
 
+    /// <summary>snapshot for UI enumeration while <see cref="Passes"/> may be rebuilt on another thread.</summary>
+    public SatellitePass[] GetPassesSnapshot() => Passes.ToArray();
+
     public SatellitePasses(Context ctx)
     {
       this.ctx = ctx;
@@ -155,24 +178,28 @@ namespace SkyRoof
     // rebuilds list of valid satellites, recomputes all passes
     public virtual void FullRebuild()
     {            
-      Satellites = ListSatellites().Where(sat => sat.Tle != null && sat.IsAlive()).ToList();
+      Satellites = ListPredictableSatellites();
 
       var now = DateTime.UtcNow;
       Passes = ComputePasses(now, now + PredictionTimeSpan).ToList();
     }
 
     // call when TLE changes
-    // recomputes all active and future passes      
+    // refresh which sats have elements — a file load can give TLE to a sat that was excluded —
+    // then recompute current and future passes, keeping a short history
     public virtual void Rebuild()
     {
-      // keep historical passes
+      Satellites = ListPredictableSatellites();
+
       var now = DateTime.UtcNow;
       var historyStartTime = now - HistoryTimeSpan;
       Passes = Passes.Where(p => p.EndTime > historyStartTime && p.EndTime < now).ToList();
 
-      // recompute all current and future passes
       Passes.AddRange(ComputePasses(now, now + PredictionTimeSpan));
     }
+
+    private List<SatnogsDbSatellite> ListPredictableSatellites() =>
+      ListSatellites().Where(sat => sat.Tle != null && (sat.IsAlive() || sat.status == "future")).ToList();
 
     // call every minute
     public virtual SatellitePass[] PredictMorePasses()
@@ -241,7 +268,7 @@ namespace SkyRoof
       if (satellite == null) return null;
 
       var now = DateTime.UtcNow;
-      return ComputePassesFor(satellite, now, now.AddDays(1)).OrderBy(pass => pass.StartTime).FirstOrDefault();
+      return ComputePassesFor(satellite, now, now.AddDays(2)).OrderBy(pass => pass.StartTime).FirstOrDefault();
     }
 
     // the pass in progress if there is one, otherwise the next one. GetNextPass cannot answer this near LOS:

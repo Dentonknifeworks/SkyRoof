@@ -139,6 +139,245 @@ namespace SkyRoof.Satellites
       return SupportedModulations.Contains(signalParams.Modulation);
     }
 
+    // SatNOGS modes the telemetry search cannot turn into a pipeline. CW, FM, and SSTV are also excluded
+    // by the callers, but a mode_id is the reliable signal when the free text is vague.
+    private static readonly HashSet<int> UndecodableModeIds = new()
+    {
+      1, 7,          // FM, FMN
+      6,             // CW
+      9, 20,         // USB, LSB
+      17, 45, 53,    // AHRPT, HRPT, LRPT
+      19,            // AM
+      40, 41, 42, 43, // PSK31, PSK63, QPSK31, QPSK63
+      44,            // APT
+      57, 58,        // DSTAR, DUV
+      59,            // CERTO
+      69, 72, 80,    // QPSK, DQPSK, OQPSK
+      76,            // MFSK
+      79,            // OFDM
+      81,            // WSJT
+      83             // LoRa
+    };
+
+    // Nominal downlinks shared with a terrestrial service. A checksum-valid frame on one of these is
+    // that service, not the satellite. No telemetry decoder is started, and automatic discovery does not
+    // search the channel or write it into transmitters-override.json. A manual Save from Signal Details
+    // is unaffected. Match within 500 Hz of the listed channel.
+    private static readonly long[] AutomaticOverrideExcludedHz =
+    [
+      // North American terrestrial APRS. NO-44 lists a backup transmitter on this channel, and a search
+      // there saved ground stations' 1200 baud AFSK as the satellite's format.
+      144_390_000,
+    ];
+
+    /// <summary>
+    /// True when this downlink is on a frequency shared with a terrestrial service. The telemetry
+    /// decoder is not started, and automatic discovery neither searches it nor saves an override for it.
+    /// </summary>
+    public static bool ExcludesAutomaticOverride(SatnogsDbTransmitter? tx)
+    {
+      if (tx?.downlink_low is not long hz) return false;
+      foreach (long excluded in AutomaticOverrideExcludedHz)
+        if (Math.Abs(hz - excluded) <= 500) return true;
+      return false;
+    }
+
+    /// <summary>
+    /// True when this downlink is a red settings-gap label and this transmitter is a mode SkyRoof can
+    /// learn (FSK, GFSK, GMSK, AFSK, BPSK, or an unknown row that does not name LoRa, CW, QPSK, and the
+    /// rest). Already-decodable rows, and modes the search cannot succeed on, are false.
+    /// </summary>
+    public static bool IsAutoDiscoverCandidate(SatnogsDbTransmitter? tx)
+    {
+      if (tx?.Satellite == null || tx.downlink_low == null) return false;
+      if (ExcludesAutomaticOverride(tx)) return false;
+      var onFrequency = tx.Satellite.Transmitters.Where(t => t.downlink_low == tx.downlink_low);
+      if (!FrequencyHasTelemetrySettingsGap(onFrequency)) return false;
+      if (IsNonTelemetryDownlink(tx) || HasCw(tx) || NamesUndecodableMode(tx)) return false;
+
+      var p = Resolve(tx);
+      if (IsTelemetryDecodable(p)) return false;
+      if (p?.Modulation is Modulation.CW or Modulation.FM or Modulation.SSTV or Modulation.QPSK)
+        return false;
+      // an empty or unrecognized row is worth a search unless it is already an SSTV downlink
+      if (p == null || p.Modulation == Modulation.Unknown) return !HasSstv(tx);
+      return SupportedModulations.Contains(p.Modulation);
+    }
+
+    private static bool NamesUndecodableMode(SatnogsDbTransmitter tx)
+    {
+      if (tx.mode_id is int id && UndecodableModeIds.Contains(id)) return true;
+      string s = $"{tx.mode} {tx.DownlinkMode} {tx.description} {tx.gr_sats?.modulation}".ToUpperInvariant();
+      string[] tokens = ["LORA", "OFDM", "MFSK", "OQPSK", "DQPSK", "QPSK", "HRPT", "LRPT", "DSTAR", "D-STAR", "WSJT", "CERTO"];
+      foreach (var token in tokens)
+        if (s.Contains(token, StringComparison.Ordinal)) return true;
+      return false;
+    }
+
+    /// <summary>The demod fields a discovery result replaces. The rest of <paramref name="baseline"/> is kept.</summary>
+    public static SignalParams WithDiscovered(SignalParams baseline, SignalParams found) =>
+      baseline with
+      {
+        Modulation = found.Modulation,
+        Framing = found.Framing,
+        Baud = found.Baud,
+        Deviation = found.ResolvedDeviation ?? found.Deviation
+      };
+
+    /// <summary>
+    /// The co-channel sibling whose own database parameters <paramref name="found"/> reproduces, or null.
+    /// Saving that set onto the row that was searched would file the frames under the wrong transmitter.
+    /// </summary>
+    public static SatnogsDbTransmitter? CoChannelTwin(SatnogsDbSatellite? satellite, SatnogsDbTransmitter? transmitter, SignalParams found)
+    {
+      if (satellite == null || transmitter == null) return null;
+      return satellite.Transmitters.FirstOrDefault(tx =>
+        !ReferenceEquals(tx, transmitter) && tx.downlink_low == transmitter.downlink_low
+        && DescribesSameSignal(Resolve(tx), found));
+    }
+
+    /// <summary>The two sets describe the same signal, after the rounding the override file records.</summary>
+    public static bool DescribesSameSignal(SignalParams? db, SignalParams found)
+    {
+      if (db == null) return false;
+      if (db.Modulation != found.Modulation || db.Framing != found.Framing) return false;
+      if (RoundToStandard(db.ResolvedBaud ?? db.Baud)
+        != RoundToStandard(found.ResolvedBaud ?? found.Baud)) return false;
+      return RoundToStandard(db.ResolvedDeviation ?? db.Deviation)
+        == RoundToStandard(found.ResolvedDeviation ?? found.Deviation);
+    }
+
+    /// <summary>Satellites whose pass is in progress, from either pass engine, without duplicates.</summary>
+    public static List<SatnogsDbSatellite> SatellitesAboveHorizon(params SatellitePasses?[] engines)
+    {
+      var list = new List<SatnogsDbSatellite>();
+      var seen = new HashSet<string>();
+      foreach (var engine in engines)
+      {
+        if (engine == null) continue;
+        foreach (var pass in engine.GetPassesSnapshot())
+        {
+          if (!pass.IsAboveHorizon()) continue;
+          var sat = pass.Satellite;
+          if (sat?.sat_id == null || !seen.Add(sat.sat_id)) continue;
+          list.Add(sat);
+        }
+      }
+      return list;
+    }
+
+    /// <summary>
+    /// A transmitter on a different satellite, currently above the horizon, that could have sent
+    /// <paramref name="found"/>. Saving the find onto the searched row would file that bird's traffic
+    /// under the wrong uuid. On the same frequency, modulation and baud must match, and a catalog
+    /// framing that is still unknown still matches. A neighbor inside the FM channel counts only when
+    /// its framing is known and matches: GUARANISAT-2's probe at 437.355 MHz demodulated Sakhacube's
+    /// GMSK USP at 437.350 MHz and the search reported it as FSK. FSK, GFSK, and GMSK are one family
+    /// here, because that search labels a GMSK signal FSK. A known framing or deviation that differs
+    /// is a different signal, so the find can still be saved.
+    /// </summary>
+    public static SatnogsDbTransmitter? InViewSameSignal(
+      IEnumerable<SatnogsDbSatellite> inView,
+      SatnogsDbSatellite? self,
+      SatnogsDbTransmitter? transmitter,
+      SignalParams found)
+    {
+      if (self == null || transmitter?.downlink_low is not long hz) return null;
+      // half the digital-FM slicer width: a downlink inside it is demodulated along with this one
+      long channelHz = Slicer.GetBandwidth(Slicer.Mode.FM_D) / 2;
+      foreach (var sat in inView)
+      {
+        if (sat.sat_id == self.sat_id) continue;
+        foreach (var tx in sat.Transmitters)
+        {
+          if (tx.type == "Transponder") continue;
+          if (tx.downlink_low is not long other) continue;
+          long apart = Math.Abs(other - hz);
+          if (apart > channelHz) continue;
+          var resolved = Resolve(tx);
+          if (apart <= 500 && CouldBeSameSignal(resolved, found)) return tx;
+          if (SameKnownSignal(resolved, found)) return tx;
+        }
+      }
+      return null;
+    }
+
+    // modulation and baud agree, and nothing the catalog does know contradicts the find
+    private static bool CouldBeSameSignal(SignalParams? db, SignalParams found)
+    {
+      if (!BaudMatches(db, found) || !SameModulationFamily(db!.Modulation, found.Modulation))
+        return false;
+      if (db.Framing != Framing.Unknown && db.Framing != found.Framing) return false;
+      return !DeviationContradicts(db, found);
+    }
+
+    // a neighbor whose catalog already names this framing and baud. Unknown framing does not count:
+    // the wider channel match is only for a signal SkyRoof can already decode as someone else.
+    private static bool SameKnownSignal(SignalParams? db, SignalParams found)
+    {
+      if (!BaudMatches(db, found) || !SameModulationFamily(db!.Modulation, found.Modulation))
+        return false;
+      if (db.Framing == Framing.Unknown || db.Framing != found.Framing) return false;
+      return !DeviationContradicts(db, found);
+    }
+
+    private static bool BaudMatches(SignalParams? db, SignalParams found)
+    {
+      if (db == null || db.Modulation == Modulation.Unknown) return false;
+      double dbBaud = RoundToStandard(db.ResolvedBaud ?? db.Baud);
+      double foundBaud = RoundToStandard(found.ResolvedBaud ?? found.Baud);
+      if (dbBaud <= 0 || foundBaud <= 0) return false;
+      if (dbBaud == foundBaud) return true;
+      // 1176 Bd is a measured 1200. The 1% snap leaves it, and ITAMSAT's probe 3 kHz from
+      // ISS's 437.825 APRS saved that rate as ITAMSAT's format. A few percent still cannot
+      // confuse 1200 with 2400, or 9600 with 19200.
+      double scale = Math.Max(dbBaud, foundBaud);
+      return Math.Abs(dbBaud - foundBaud) <= 0.03 * scale;
+    }
+
+    // the search reports FSK for a GMSK downlink. GFSK sits in the same family.
+    private static bool SameModulationFamily(Modulation db, Modulation found)
+    {
+      if (db == found) return true;
+      static bool fskFamily(Modulation m) => m is Modulation.FSK or Modulation.GFSK or Modulation.GMSK;
+      return fskFamily(db) && fskFamily(found);
+    }
+
+    private static bool DeviationContradicts(SignalParams db, SignalParams found)
+    {
+      double? dbDev = db.ResolvedDeviation ?? db.Deviation;
+      double? foundDev = found.ResolvedDeviation ?? found.Deviation;
+      return dbDev is double d && foundDev is double f && RoundToStandard(d) != RoundToStandard(f);
+    }
+
+    /// <summary>
+    /// True when this downlink has a digital telemetry row whose resolved params cannot build a pipeline
+    /// (unknown baud/framing/modulation, or an unsupported format), and no co-channel sibling that can.
+    /// Analog CW/FM, SSTV-only, linear transponders and LRPT/HRPT are not settings gaps.
+    /// </summary>
+    public static bool FrequencyHasTelemetrySettingsGap(IEnumerable<SatnogsDbTransmitter> transmitters)
+    {
+      bool gap = false;
+      foreach (var tx in transmitters)
+      {
+        if (IsNonTelemetryDownlink(tx)) continue;
+        var p = Resolve(tx);
+        if (IsTelemetryDecodable(p)) return false;
+        if (HasSstv(tx) || HasCw(tx)) continue;
+        if (p?.Modulation is Modulation.CW or Modulation.FM or Modulation.SSTV) continue;
+        gap = true;
+      }
+      return gap;
+    }
+
+    private static bool IsNonTelemetryDownlink(SatnogsDbTransmitter tx)
+    {
+      if (tx.type == "Transponder") return true;
+      if (tx.downlink_high.HasValue && tx.downlink_high != tx.downlink_low
+        && tx.uplink_low.HasValue && tx.uplink_high.HasValue) return true;
+      return AutoRecorder.NeedsWidebandIq(tx);
+    }
+
     /// <summary>True if the transmitter advertises SSTV anywhere in its mode/description strings. A mixed
     /// transmitter (e.g. UmKA-1 alternating FSK telemetry and SSTV in one pass) classifies as
     /// FSK in <see cref="ExtractyModulation"/>, so the SSTV capability is surfaced separately and the
@@ -148,6 +387,19 @@ namespace SkyRoof.Satellites
       if (tx == null) return false;
       string s = $"{tx.gr_sats?.modulation} {tx.description} {tx.mode} {tx.DownlinkMode}";
       return s.Contains("SSTV", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// True if this SatNOGS transmitter is CW (beacon or CW telemetry). Uses the transmitter's own
+    /// mode_id / mode / description, not the satellite-level JE9PEL line — those often read
+    /// "GFSK CW" and would otherwise classify the CW row as incomplete GFSK.
+    /// </summary>
+    public static bool HasCw(SatnogsDbTransmitter? tx)
+    {
+      if (tx == null) return false;
+      if (tx.mode_id == 6) return true;
+      string s = $"{tx.description} {tx.mode} {tx.DownlinkMode}";
+      return s.Contains("CW", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>True if the transmitter advertises SSDV. Unlike every other mode string this is not a
@@ -282,11 +534,14 @@ namespace SkyRoof.Satellites
       // the cached DB — but the list is the weak spot here: it grows whenever gr-satellites adds a custom
       // framing whose SatNOGS description also says AX25. The structural fix is layer-aware resolution
       // (satyaml's framing field outranking the DB free text) rather than one combined string.
+      // "APRS" is an AX.25 UI frame. ISS decodes because its satyaml row says AX.25; SONATE-2's
+      // 145.825 digipeater has no satyaml entry and the catalog text says only "APRS".
       if (!s.Contains("ESEO", StringComparison.OrdinalIgnoreCase) &&
           !s.Contains("YUSAT", StringComparison.OrdinalIgnoreCase) &&
           (s.Contains("AX.25", StringComparison.OrdinalIgnoreCase) ||
            s.Contains("AX25", StringComparison.OrdinalIgnoreCase) ||
-           s.Contains("G3RUH", StringComparison.OrdinalIgnoreCase)))
+           s.Contains("G3RUH", StringComparison.OrdinalIgnoreCase) ||
+           s.Contains("APRS", StringComparison.OrdinalIgnoreCase)))
         return Framing.AX25G3RUH;
 
       // AMSAT-EA GENESIS family (HADES-SA SpinnyONE et al.): SatNOGS labels these "GENESIS FSK"/HADES.

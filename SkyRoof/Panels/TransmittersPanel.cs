@@ -1,4 +1,5 @@
-﻿using System.Data;
+﻿using System.ComponentModel;
+using System.Data;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Serilog;
@@ -120,6 +121,53 @@ namespace SkyRoof
       if (tx == null) return;
 
       ctx.SatelliteSelector.SetSelectedTransmitter(tx);
+    }
+
+    private void listView1_MouseDown(object sender, MouseEventArgs e)
+    {
+      if (e.Button == MouseButtons.Left)
+      {
+        // the row is already selected, so SelectedIndexChanged does not fire. The click is
+        // still a request to show that downlink, including a 2 m one parked off the waterfall.
+        if (listView1.GetItemAt(e.X, e.Y)?.Tag is SatnogsDbTransmitter tx
+          && tx.uuid == ctx.SatelliteSelector.SelectedTransmitter?.uuid)
+          ctx.FrequencyControl?.ShowSelectedDownlink();
+        return;
+      }
+      if (e.Button != MouseButtons.Right) return;
+
+      var item = listView1.GetItemAt(e.X, e.Y);
+      if (item == null) return;
+
+      listView1.SelectedItems.Clear();
+      item.Selected = true;
+    }
+
+    private void contextMenuStrip1_Opening(object sender, CancelEventArgs e)
+    {
+      if (Satellite == null)
+      {
+        e.Cancel = true;
+        return;
+      }
+
+      bool monitored = ctx.MonitoredSatellites.Contains(Satellite.sat_id);
+      MonitorSatelliteMNU.Text = monitored ? "Unmonitor Satellite" : "Monitor Satellite";
+    }
+
+    private void MonitorSatelliteMNU_Click(object sender, EventArgs e)
+    {
+      if (Satellite == null) return;
+      ToggleMonitored(Satellite);
+    }
+
+    private void ToggleMonitored(SatnogsDbSatellite sat)
+    {
+      string? txId = ctx.SatelliteSelector.SelectedTransmitter?.uuid
+        ?? sat.Transmitters.FirstOrDefault()?.uuid;
+      ctx.MonitoredSatellites.ToggleEntry(sat, txId);
+      ctx.MonitoredPasses?.FullRebuild();
+      ctx.MonitoredSatellitesPanel?.RefreshList();
     }
   }
 }

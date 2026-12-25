@@ -13,7 +13,7 @@ you are decoding telemetry from a satellite that sends images, the images are de
 
 ## Supported Satellites
 
-Two families of image transport are supported:
+Three families of image transport are supported:
 
 - **SSDV packets** — the amateur-satellite digital SSTV format, where each packet carries the image
   ID, its own position in the picture, and a checksum. Sent by **HADES-SA**, by
@@ -23,11 +23,17 @@ Two families of image transport are supported:
   **Geoscan** fleet and **Lobachevsky**, and by the **Sputnix** satellites — **Luca**, **239Alferov**
   and **HyperView-1G** — as file transfers over their USP telemetry protocol.
 
+- **ARICA-2 packets** — one 640×480 JPEG cut into 100-byte packets on the 4800 baud GMSK downlink.
+  Each packet carries its number (1–325) and how many JPEG restart markers precede it, which is what
+  puts a missing packet back in place. Sent by **ARICA-2 (JS1YSD)**.
+
 The difference matters when the reception is imperfect. An SSDV packet that is lost costs only its
-own block of the picture, and the rest of the image is unharmed. In a raw JPEG a lost fragment
-desynchronizes everything after it, so the picture is good down to the first gap and, without help,
-noise below it — which is why the detail pane reports **Intact to** for these satellites and not for
-SSDV. SkyRoof repairs that damage automatically, see [Repairing a Picture](#repairing-a-picture).
+own block of the picture, and the rest of the image is unharmed. An ARICA-2 packet that is lost costs
+the band of the picture up to the next restart marker, which the packet's marker count puts back.
+In a raw JPEG a lost fragment desynchronizes everything after it, so the picture is good down to the
+first gap and, without help, noise below it — which is why the detail pane reports **Intact to** for
+these satellites and not for SSDV or ARICA-2. SkyRoof repairs that damage automatically, see
+[Repairing a Picture](#repairing-a-picture).
 
 ## Receiving an Image
 
@@ -129,7 +135,8 @@ combined picture keeps filling in on screen.
 
 A few limits are worth knowing:
 
-- It works for SSDV as **HADES-SA** and **AO-123** send it, where each packet carries its own checksum, and for the
+- It works for SSDV as **HADES-SA** and **AO-123** send it, where each packet carries its own checksum, for
+  **ARICA-2**, whose packets are numbered and protected by the AX.25 checksum, and for the
   raw JPEG of the **Geoscan** fleet and **Lobachevsky**, where a reception that contradicts the ones
   already merged is dropped whole instead. **JY1SAT** packets carry no checksum of their own and the
   **Sputnix** file transfers number a session rather than a file, so the menu item stays grayed out

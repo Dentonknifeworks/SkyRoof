@@ -27,6 +27,13 @@ namespace SkyRoof
     // to detect band changes and retune the SDR to the center of the new band.
     private TransverterBand? XverterBand;
 
+    // Set on the tick a 2 m pass ends, so the 4 Hz Doppler update does not drag the SDR
+    // back to that downlink. Cleared when a transmitter is chosen, which is a request to
+    // look at that downlink, including 2 m.
+    private bool HoldUhfAfterVhfPass;
+    private bool VhfPassWasLive;
+    private bool FollowSelection;
+
     // cached so the Terrestrial/normal toggle does not allocate (and leak) a new font each update
     private readonly Font DownlinkRegularFont, DownlinkBoldFont;
 
@@ -47,12 +54,7 @@ namespace SkyRoof
     internal string GetBandName(bool uplink)
     {
       var freq = uplink ? RadioLink.CorrectedUplinkFrequency : RadioLink.CorrectedDownlinkFrequency;
-      if (SatnogsDbTransmitter.IsUhfFrequency(freq))
-        return "70cm";
-      else if (SatnogsDbTransmitter.IsVhfFrequency(freq))
-        return "2m";
-      else
-        return string.Empty;
+      return SatnogsDbTransmitter.GetBandName(freq);
     }
 
 
@@ -63,6 +65,11 @@ namespace SkyRoof
     //----------------------------------------------------------------------------------------------
     public void SetTransmitter()
     {
+      bool wasCrossband = RadioLink.IsCrossBand;
+      bool hadUplink = RadioLink.HasUplink;
+      // choosing a transmitter, including the 2 m one already selected, shows that downlink
+      FollowSelection = true;
+      HoldUhfAfterVhfPass = false;
       SettingsToRadioLink(false);
       RadioLinkToUi();
       ctx.CatControl.ApplyTune();
@@ -126,6 +133,19 @@ namespace SkyRoof
       RadioLink.ComputeFrequencies();
       RadioLinkToRadio();
       FrequenciesToUi();
+    }
+
+    // The transmitter is already selected. Show its downlink anyway: the UHF idle park
+    // must not leave the waterfall on 70 cm after the operator asks for 2 m.
+    internal void ShowSelectedDownlink()
+    {
+      if (ctx == null || RadioLink.IsTerrestrial) return;
+      FollowSelection = true;
+      HoldUhfAfterVhfPass = false;
+      RadioLink.ObserveSatellite(ctx.SdrPasses);
+      RadioLink.ComputeFrequencies();
+      RadioLinkToRadio();
+      ctx.WaterfallPanel?.ScaleControl?.BuildLabels();
     }
 
     internal void RxTuned()
@@ -318,6 +338,8 @@ namespace SkyRoof
     {
       if (ctx.Sdr?.Enabled != true) return;
 
+      if (ParkSdrOnUhfAfterVhfPass()) return;
+
       double bandwidth = ctx.Sdr.Info.MaxBandwidth;
       double low = ctx.Sdr.Frequency - bandwidth / 2;
       double high = ctx.Sdr.Frequency + bandwidth / 2;
@@ -329,6 +351,7 @@ namespace SkyRoof
         {
           BringToPassband(targetFrequency);
           ctx.WaterfallPanel?.SetCenterFrequency(ctx.Sdr.Info.Frequency);
+          ctx.WaterfallPanel?.ScaleControl?.BuildLabels();
         }
         else
           return;
@@ -343,6 +366,106 @@ namespace SkyRoof
           double rate = RadioLink.IsTerrestrial ? 0 : RadioLink.DownlinkDopplerRate;
           ctx.Slicer.SetOffset(targetFrequency - ctx.Sdr.Frequency, rate);
         }
+    }
+
+    /// <summary>
+    /// After a 2 m pass ends, sit on 70 cm so the waterfall is not left on an empty band. The hold
+    /// lasts until a transmitter is chosen. Choosing a 2 m transmitter shows 2 m, including while
+    /// that satellite is below the horizon. Returns true when this tick must not tune the slicer
+    /// to the selected downlink.
+    /// </summary>
+    private bool ParkSdrOnUhfAfterVhfPass()
+    {
+      if (RadioLink.IsTerrestrial)
+      {
+        HoldUhfAfterVhfPass = false;
+        VhfPassWasLive = false;
+        FollowSelection = false;
+        return false;
+      }
+
+      bool vhf = SatnogsDbTransmitter.IsVhfFrequency(RadioLink.DownlinkFrequency);
+      bool above = RadioLink.IsAboveHorizon;
+
+      // an explicit choice wins over the idle park, on this tick and after it
+      if (FollowSelection)
+      {
+        FollowSelection = false;
+        HoldUhfAfterVhfPass = false;
+        VhfPassWasLive = vhf && above;
+        return false;
+      }
+
+      if (!vhf)
+      {
+        HoldUhfAfterVhfPass = false;
+        VhfPassWasLive = false;
+        return false;
+      }
+
+      if (above)
+      {
+        VhfPassWasLive = true;
+        HoldUhfAfterVhfPass = false;
+        return false;
+      }
+
+      // the pass just ended
+      if (VhfPassWasLive)
+      {
+        VhfPassWasLive = false;
+        HoldUhfAfterVhfPass = true;
+        if (SdrIsOnVhf()) TuneSdrToUhfIdle();
+        return true;
+      }
+
+      if (!HoldUhfAfterVhfPass) return false;
+
+      if (SdrIsOnVhf()) TuneSdrToUhfIdle();
+      return true;
+    }
+
+    private bool SdrIsOnVhf()
+    {
+      if (ctx.Sdr?.Info == null) return false;
+
+      var xverter = ctx.Settings.Transverter;
+      if (xverter.SdrOffsetEnabled)
+      {
+        var band = xverter.GetSdrBand(SdrConst.VHF_CENTER_FREQUENCY);
+        if (band == null) return false;
+        return SatnogsDbTransmitter.IsVhfFrequency(ctx.Sdr.Info.Frequency + band.LoOffset);
+      }
+
+      return SatnogsDbTransmitter.IsVhfFrequency(ctx.Sdr.Info.Frequency);
+    }
+
+    private void TuneSdrToUhfIdle()
+    {
+      var xverter = ctx.Settings.Transverter;
+      if (xverter.SdrOffsetEnabled)
+      {
+        var band = xverter.GetSdrBand(SdrConst.UHF_CENTER_FREQUENCY);
+        if (band == null) return;
+
+        double ifCenter = (band.RfLow + band.RfHigh) / 2.0 - band.LoOffset;
+        if (!ctx.Sdr!.IsFrequencySupported(ifCenter)) return;
+        if (Math.Abs(ctx.Sdr.Frequency - ifCenter) < 1)
+        {
+          XverterBand = band;
+          return;
+        }
+
+        ctx.Sdr.Frequency = ifCenter;
+        XverterBand = band;
+        ctx.WaterfallPanel?.SetCenterFrequency(SdrConst.UHF_CENTER_FREQUENCY);
+        ctx.WaterfallPanel?.ScaleControl?.BuildLabels();
+        return;
+      }
+
+      if (!BringToPassband(SdrConst.UHF_CENTER_FREQUENCY)) return;
+      ctx.WaterfallPanel?.SetCenterFrequency(ctx.Sdr!.Info.Frequency);
+      ctx.WaterfallPanel?.ScaleControl?.BuildLabels();
     }
 
     private bool BringToPassband(double frequency)
@@ -391,6 +514,8 @@ namespace SkyRoof
     {
       if (ctx.Sdr?.Enabled != true) return;
 
+      if (ParkSdrOnUhfAfterVhfPass()) return;
+
       double rfFrequency = RadioLink.CorrectedDownlinkFrequency!;
       var band = ctx.Settings.Transverter.GetSdrBand(rfFrequency);
 
@@ -418,6 +543,7 @@ namespace SkyRoof
         {
           ctx.Sdr.Frequency = ifCenter;
           ctx.WaterfallPanel?.SetCenterFrequency(GetSdrRfCenter());
+          ctx.WaterfallPanel?.ScaleControl?.BuildLabels();
         }
       }
 
@@ -429,6 +555,7 @@ namespace SkyRoof
         {
           XverterBringToPassband(ifFrequency, band);
           ctx.WaterfallPanel?.SetCenterFrequency(GetSdrRfCenter());
+          ctx.WaterfallPanel?.ScaleControl?.BuildLabels();
         }
         else
           return;
@@ -479,6 +606,21 @@ namespace SkyRoof
 
       var band = xverter.GetSdrBand(RadioLink.CorrectedDownlinkFrequency);
       return ctx.Sdr.Info.Frequency + (band?.LoOffset ?? 0);
+    }
+
+    // Identity of the band the receiver is listening on. A change (2 m to 70 cm, or one transverter
+    // band to another) means the samples in flight are no longer the signal a search was started on.
+    internal string ReceiverBandKey()
+    {
+      double rf = GetSdrRfCenter();
+      if (ctx.Settings.Transverter.SdrOffsetEnabled)
+      {
+        var band = ctx.Settings.Transverter.GetSdrBand(rf);
+        if (band != null) return $"x:{band.RfLow}:{band.RfHigh}:{band.LoOffset}";
+      }
+      if (rf <= 0) return "";
+      string name = SatnogsDbTransmitter.GetBandName(rf);
+      return name.Length > 0 ? name : $"mhz:{(long)(rf / 1_000_000)}";
     }
 
 
@@ -606,6 +748,8 @@ namespace SkyRoof
         DownlinkFrequencyLabel.ForeColor = bright ? Color.Cyan : Color.Teal;
       else if (SatnogsDbTransmitter.IsVhfFrequency(RadioLink.DownlinkFrequency))
         DownlinkFrequencyLabel.ForeColor = bright ? Color.Yellow : Color.Olive;
+      else if (SatnogsDbTransmitter.IsHfFrequency(RadioLink.DownlinkFrequency))
+        DownlinkFrequencyLabel.ForeColor = bright ? Color.Magenta : Color.FromArgb(0xB0, 0x00, 0xB0);
       else
         DownlinkFrequencyLabel.ForeColor = bright ? Color.White : Color.Gray;
       toolTip1.SetToolTip(DownlinkFrequencyLabel, MakeDownlinkTooltip());
@@ -618,6 +762,8 @@ namespace SkyRoof
         UplinkFrequencyLabel.ForeColor = bright ? Color.Cyan : Color.Teal;
       else if (RadioLink.Tx!.IsVhf((long)RadioLink.UplinkFrequency))
         UplinkFrequencyLabel.ForeColor = bright ? Color.Yellow : Color.Olive;
+      else if (SatnogsDbTransmitter.IsHfFrequency(RadioLink.UplinkFrequency))
+        UplinkFrequencyLabel.ForeColor = bright ? Color.Magenta : Color.FromArgb(0xB0, 0x00, 0xB0);
       else
         UplinkFrequencyLabel.ForeColor = bright ? Color.White : Color.Gray;
       toolTip1.SetToolTip(UplinkFrequencyLabel, MakeUplinkTooltip());

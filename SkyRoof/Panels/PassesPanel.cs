@@ -16,7 +16,7 @@ namespace SkyRoof
     private ListViewItem? HoveredItem;
 
     private readonly Font BoldFont;
-    private readonly Pen PathPen = new Pen(Theme.Now, 2);
+    private SatnogsDbSatellite? ContextMenuSat;
 
 
     public PassesPanel()
@@ -89,6 +89,42 @@ namespace SkyRoof
         ctx.SatelliteSelector.SetSelectedSatellite(sat);
         ctx.SatelliteSelector.SetSelectedPass(pass);
       }
+      else if (item != null && e.Button == MouseButtons.Right)
+      {
+        // ensure context menu applies to the row that was right-clicked
+        listViewEx1.SelectedIndices.Clear();
+        item.Selected = true;
+      }
+    }
+
+    private void contextMenuStrip1_Opening(object sender, System.ComponentModel.CancelEventArgs e)
+    {
+      if (listViewEx1.SelectedIndices.Count == 0)
+      {
+        e.Cancel = true;
+        ContextMenuSat = null;
+        return;
+      }
+
+      var pass = (SatellitePass)Items[listViewEx1.SelectedIndices[0]].Tag!;
+      ContextMenuSat = pass.Satellite;
+      bool monitored = ctx.MonitoredSatellites.Contains(ContextMenuSat.sat_id);
+      MonitorSatelliteMNU.Text = monitored ? "Unmonitor Satellite" : "Monitor Satellite";
+    }
+
+    private void MonitorSatelliteMNU_Click(object sender, EventArgs e)
+    {
+      if (ContextMenuSat == null) return;
+      ToggleMonitored(ContextMenuSat);
+    }
+
+    private void ToggleMonitored(SatnogsDbSatellite sat)
+    {
+      string? txId = ctx.SatelliteSelector.SelectedTransmitter?.uuid
+        ?? sat.Transmitters.FirstOrDefault()?.uuid;
+      ctx.MonitoredSatellites.ToggleEntry(sat, txId);
+      ctx.MonitoredPasses?.FullRebuild();
+      ctx.MonitoredSatellitesPanel?.RefreshList();
     }
 
 
@@ -98,7 +134,7 @@ namespace SkyRoof
     //----------------------------------------------------------------------------------------------
     internal void ShowPasses()
     {
-      IEnumerable<SatellitePass> passes = ctx.GroupPasses.Passes;
+      IEnumerable<SatellitePass> passes = ctx.GroupPasses.GetPassesSnapshot();
       var startTime = DateTime.UtcNow;
       var endTime = startTime + TimeSpan.FromDays(2);
 
@@ -108,7 +144,7 @@ namespace SkyRoof
 
         // sat in group, show 3-day prediction
         if (!ctx.SatelliteSelector.GroupSatellites.Contains(sat))
-          passes = ctx.HamPasses.Passes;
+          passes = ctx.HamPasses.GetPassesSnapshot();
         // else show 2-hour prediction
         passes = passes.Where(p => p.Satellite == sat);
       }
@@ -117,10 +153,14 @@ namespace SkyRoof
       {
       }
 
-      else
+      else if (AllBtn.Checked || VhfBtn.Checked || UhfBtn.Checked)
       {
-        passes = ctx.HamPasses.Passes;
+        passes = ctx.HamPasses.GetPassesSnapshot();
         endTime = startTime + TimeSpan.FromHours(2);
+        if (VhfBtn.Checked)
+          passes = passes.Where(p => p.Satellite.Flags.HasFlag(SatelliteFlags.Vhf));
+        else if (UhfBtn.Checked)
+          passes = passes.Where(p => p.Satellite.Flags.HasFlag(SatelliteFlags.Uhf));
       }
 
       passes = passes.Where(pass => pass.EndTime >= startTime && pass.StartTime < endTime);
@@ -160,14 +200,20 @@ namespace SkyRoof
     {
       if (CurrentSatBtn.Checked) return 0;
       if (GroupBtn.Checked) return 1;
+      if (AllBtn.Checked) return 2;
+      if (VhfBtn.Checked) return 3;
+      if (UhfBtn.Checked) return 4;
       return 2;
     }
 
     private void SetRadioButtonIndex(int index)
     {
+      if (index < 0 || index > 4) index = 2;
       CurrentSatBtn.Checked = index == 0;
       GroupBtn.Checked = index == 1;
       AllBtn.Checked = index == 2;
+      VhfBtn.Checked = index == 3;
+      UhfBtn.Checked = index == 4;
     }
 
 
@@ -225,35 +271,8 @@ namespace SkyRoof
 
 
       // mini sky view
-
-      // background
       rect = new RectangleF(e.Bounds.X + w, e.Bounds.Y, h, h);
-      //e.Graphics.FillRectangle(Brushes.Aquamarine, rect);      
-      rect.Inflate(-5, -5);
-      //e.Graphics.FillEllipse(Brushes.White, rect);
-
-      var radius = rect.Width / 2;
-      var center = new PointF(rect.Left + radius, rect.Top + radius);
-
-      // grid
-      e.Graphics.DrawEllipse(Pens.Silver, rect); // fixed: mini sky view grid, silver in both themes
-      e.Graphics.DrawLine(Pens.Silver, rect.Left, center.Y, rect.Right, center.Y); // fixed: grid
-      e.Graphics.DrawLine(Pens.Silver, center.X, rect.Top, center.X, rect.Bottom); // fixed: grid
-      rect.Inflate(-radius / 2, -radius / 2);
-      e.Graphics.DrawEllipse(Pens.Silver, rect); // fixed: mini sky view grid, silver in both themes
-
-      var path = ((SatellitePass)e.Item.Tag).MiniPath;
-      if (path.Length > 1)
-      {
-        // path
-        var points = path.Select(p =>
-          new PointF(center.X + p.X * radius, center.Y - p.Y * radius)).ToArray();
-        e.Graphics.DrawLines(PathPen, points);
-
-        // end points
-        e.Graphics.FillEllipse(Theme.NowBrush, points.First().X - 3, points.First().Y - 3, 6, 6);
-        e.Graphics.FillEllipse(Brushes.Red, points.Last().X - 3, points.Last().Y - 3, 6, 6);
-      }
+      pass.DrawMiniSkyView(e.Graphics, rect);
 
       // item separator
       rect = new RectangleF(e.Bounds.X, e.Bounds.Y + h, e.Bounds.Width, 1);

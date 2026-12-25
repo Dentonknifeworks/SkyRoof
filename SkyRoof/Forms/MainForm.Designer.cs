@@ -32,6 +32,8 @@
       System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(MainForm));
       Toolbar = new Panel();
       RotatorWidget = new RotatorWidget();
+      AutoMonitorBannerWidget = new AutoMonitorBannerWidget();
+      SatellitePhotoWidget = new SatellitePhotoWidget();
       panel7 = new Panel();
       GainWidget = new GainWidget();
       panel3 = new Panel();
@@ -52,6 +54,7 @@
       GroupViewPanelMNU = new ToolStripMenuItem();
       GroupViewMNU = new ToolStripMenuItem();
       SatelliteDetailsMNU = new ToolStripMenuItem();
+      MonitoredSatellitesMNU = new ToolStripMenuItem();
       TransmittersMNU = new ToolStripMenuItem();
       SatellitePassesMNU = new ToolStripMenuItem();
       WaterfallMNU = new ToolStripMenuItem();
@@ -109,8 +112,14 @@
       RotatorDropdownBtn = new ToolStripDropDownButton();
       EnableRotatorMNU = new ToolStripMenuItem();
       TrackRotatorMNU = new ToolStripMenuItem();
+      AutoMonitorLedLabel = new ToolStripStatusLabel();
+      AutoMonitorStatusLabel = new ToolStripStatusLabel();
+      BgDecodeLedLabel = new ToolStripStatusLabel();
+      BgDecodeStatusLabel = new ToolStripStatusLabel();
       NoiseFloorLabel = new ToolStripStatusLabel();
       CpuLoadlabel = new ToolStripStatusLabel();
+      DecoderCountLabel = new ToolStripStatusLabel();
+      DiscoveryCountLabel = new ToolStripStatusLabel();
       UpdateLabel = new ToolStripStatusLabel();
       toolTip1 = new VE3NEA.ToolTipEx(components);
       panel4 = new Panel();
@@ -123,6 +132,8 @@
       // 
       // Toolbar
       // 
+      Toolbar.Controls.Add(panel5);
+      Toolbar.Controls.Add(ClockPanel);
       Toolbar.Controls.Add(RotatorWidget);
       Toolbar.Controls.Add(panel7);
       Toolbar.Controls.Add(GainWidget);
@@ -130,11 +141,10 @@
       Toolbar.Controls.Add(FrequencyWidget);
       Toolbar.Controls.Add(panel1);
       Toolbar.Controls.Add(SatellitePhotoWidget);
-      Toolbar.Controls.Add(ClockPanel);
-      Toolbar.Controls.Add(panel5);
       Toolbar.Controls.Add(SatellitePhotoSeparator);
       Toolbar.Controls.Add(SatelliteSelecionWidget);
       Toolbar.Controls.Add(panel2);
+      Toolbar.Controls.Add(AutoMonitorBannerWidget);
       Toolbar.Dock = DockStyle.Top;
       Toolbar.Location = new Point(0, 24);
       Toolbar.Name = "Toolbar";
@@ -150,6 +160,25 @@
       RotatorWidget.Name = "RotatorWidget";
       RotatorWidget.Size = new Size(210, 78);
       RotatorWidget.TabIndex = 8;
+      // 
+      // SatellitePhotoWidget
+      // 
+      SatellitePhotoWidget.BorderStyle = BorderStyle.FixedSingle;
+      SatellitePhotoWidget.Dock = DockStyle.Left;
+      SatellitePhotoWidget.Location = new Point(4, 0);
+      SatellitePhotoWidget.Name = "SatellitePhotoWidget";
+      SatellitePhotoWidget.Size = new Size(90, 78);
+      SatellitePhotoWidget.TabIndex = 11;
+      // 
+      // AutoMonitorBannerWidget
+      // 
+      AutoMonitorBannerWidget.BorderStyle = BorderStyle.FixedSingle;
+      AutoMonitorBannerWidget.Dock = DockStyle.Left;
+      AutoMonitorBannerWidget.Location = new Point(0, 0);
+      AutoMonitorBannerWidget.Name = "AutoMonitorBannerWidget";
+      AutoMonitorBannerWidget.Size = new Size(420, 78);
+      AutoMonitorBannerWidget.TabIndex = 12;
+      AutoMonitorBannerWidget.Visible = false;
       // 
       // panel7
       // 
@@ -308,7 +337,7 @@
       // 
       // GroupViewPanelMNU
       // 
-      GroupViewPanelMNU.DropDownItems.AddRange(new ToolStripItem[] { GroupViewMNU, SatelliteDetailsMNU, TransmittersMNU, SatellitePassesMNU, WaterfallMNU, TimelineMNU, SkyViewMNU, EarthViewMNU, QsoEntryMNU, Ft4ConsoleMNU, RecorderMNU, QsoSchedulerMNU, TelemetryMNU, AutoSelectionMNU, toolStripMenuItem4, ResetWindowLayoutMNU });
+      GroupViewPanelMNU.DropDownItems.AddRange(new ToolStripItem[] { GroupViewMNU, SatelliteDetailsMNU, MonitoredSatellitesMNU, TransmittersMNU, SatellitePassesMNU, WaterfallMNU, TimelineMNU, SkyViewMNU, EarthViewMNU, QsoEntryMNU, Ft4ConsoleMNU, RecorderMNU, TelemetryMNU, AutoSelectionMNU, toolStripMenuItem4, ResetWindowLayoutMNU });
       GroupViewPanelMNU.Name = "GroupViewPanelMNU";
       GroupViewPanelMNU.Size = new Size(44, 20);
       GroupViewPanelMNU.Text = "&View";
@@ -326,6 +355,13 @@
       SatelliteDetailsMNU.Size = new Size(188, 22);
       SatelliteDetailsMNU.Text = "Satellite &Details";
       SatelliteDetailsMNU.Click += SatelliteDetailsMNU_Click;
+      // 
+      // MonitoredSatellitesMNU
+      // 
+      MonitoredSatellitesMNU.Name = "MonitoredSatellitesMNU";
+      MonitoredSatellitesMNU.Size = new Size(194, 22);
+      MonitoredSatellitesMNU.Text = "&Monitored Satellites";
+      MonitoredSatellitesMNU.Click += MonitoredSatellitesMNU_Click;
       // 
       // TransmittersMNU
       // 
@@ -566,7 +602,7 @@
       // StatusStrip
       // 
       StatusStrip.ImageScalingSize = new Size(24, 24);
-      StatusStrip.Items.AddRange(new ToolStripItem[] { toolStripStatusLabel2, SatDataLedLabel, SatDataStatusLabel, SdrLedLabel, SdrStatusLabel, SoundcardLedLabel, SoundcardStatusLabel, SoundcardDropdownBtn, VacLedLabel, VacStatusLabel, RxCatLedLabel, RxCatStatusLabel, TxCatLedLabel, TxCatStatusLabel, IqOutputLedLabel, IqOutputStatusLabel, RotatorLedLabel, RotatorStatusLabel, RotatorDropdownBtn, NoiseFloorLabel, CpuLoadlabel, UpdateLabel });
+      StatusStrip.Items.AddRange(new ToolStripItem[] { toolStripStatusLabel2, SatDataLedLabel, SatDataStatusLabel, SdrLedLabel, SdrStatusLabel, SoundcardLedLabel, SoundcardStatusLabel, SoundcardDropdownBtn, VacLedLabel, VacStatusLabel, RxCatLedLabel, RxCatStatusLabel, TxCatLedLabel, TxCatStatusLabel, IqOutputLedLabel, IqOutputStatusLabel, RotatorLedLabel, RotatorStatusLabel, RotatorDropdownBtn, AutoMonitorLedLabel, AutoMonitorStatusLabel, BgDecodeLedLabel, BgDecodeStatusLabel, NoiseFloorLabel, CpuLoadlabel, DecoderCountLabel, DiscoveryCountLabel, UpdateLabel });
       StatusStrip.Location = new Point(0, 926);
       StatusStrip.Name = "StatusStrip";
       StatusStrip.ShowItemToolTips = true;
@@ -785,6 +821,50 @@
       TrackRotatorMNU.Text = "Track";
       TrackRotatorMNU.Click += RotatorTrackMNU_CheckedChanged;
       // 
+      // AutoMonitorLedLabel
+      // 
+      AutoMonitorLedLabel.Font = new Font("Webdings", 9F);
+      AutoMonitorLedLabel.ForeColor = Color.Gray;
+      AutoMonitorLedLabel.Name = "AutoMonitorLedLabel";
+      AutoMonitorLedLabel.Size = new Size(21, 30);
+      AutoMonitorLedLabel.Text = "n";
+      AutoMonitorLedLabel.Click += AutoMonitorLabel_Click;
+      AutoMonitorLedLabel.MouseEnter += StatusLabel_MouseEnter;
+      AutoMonitorLedLabel.MouseLeave += StatusLabel_MouseLeave;
+      // 
+      // AutoMonitorStatusLabel
+      // 
+      AutoMonitorStatusLabel.Font = new Font("Segoe UI", 10F);
+      AutoMonitorStatusLabel.Name = "AutoMonitorStatusLabel";
+      AutoMonitorStatusLabel.Size = new Size(95, 30);
+      AutoMonitorStatusLabel.Text = "Auto Tuning";
+      AutoMonitorStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
+      AutoMonitorStatusLabel.Click += AutoMonitorLabel_Click;
+      AutoMonitorStatusLabel.MouseEnter += StatusLabel_MouseEnter;
+      AutoMonitorStatusLabel.MouseLeave += StatusLabel_MouseLeave;
+      // 
+      // BgDecodeLedLabel
+      // 
+      BgDecodeLedLabel.Font = new Font("Webdings", 9F);
+      BgDecodeLedLabel.ForeColor = Color.Gray;
+      BgDecodeLedLabel.Name = "BgDecodeLedLabel";
+      BgDecodeLedLabel.Size = new Size(21, 30);
+      BgDecodeLedLabel.Text = "n";
+      BgDecodeLedLabel.Click += BgDecodeLabel_Click;
+      BgDecodeLedLabel.MouseEnter += StatusLabel_MouseEnter;
+      BgDecodeLedLabel.MouseLeave += StatusLabel_MouseLeave;
+      // 
+      // BgDecodeStatusLabel
+      // 
+      BgDecodeStatusLabel.Font = new Font("Segoe UI", 10F);
+      BgDecodeStatusLabel.Name = "BgDecodeStatusLabel";
+      BgDecodeStatusLabel.Size = new Size(85, 30);
+      BgDecodeStatusLabel.Text = "BG Decode";
+      BgDecodeStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
+      BgDecodeStatusLabel.Click += BgDecodeLabel_Click;
+      BgDecodeStatusLabel.MouseEnter += StatusLabel_MouseEnter;
+      BgDecodeStatusLabel.MouseLeave += StatusLabel_MouseLeave;
+      // 
       // NoiseFloorLabel
       // 
       NoiseFloorLabel.Name = "NoiseFloorLabel";
@@ -800,6 +880,24 @@
       CpuLoadlabel.Size = new Size(96, 30);
       CpuLoadlabel.Text = "CPU Load: 00.0%";
       CpuLoadlabel.TextAlign = ContentAlignment.MiddleLeft;
+      // 
+      // DecoderCountLabel
+      // 
+      DecoderCountLabel.DisplayStyle = ToolStripItemDisplayStyle.Text;
+      DecoderCountLabel.Name = "DecoderCountLabel";
+      DecoderCountLabel.Size = new Size(80, 30);
+      DecoderCountLabel.Text = "    Decoders: 0";
+      DecoderCountLabel.TextAlign = ContentAlignment.MiddleLeft;
+      DecoderCountLabel.Visible = false;
+      // 
+      // DiscoveryCountLabel
+      // 
+      DiscoveryCountLabel.DisplayStyle = ToolStripItemDisplayStyle.Text;
+      DiscoveryCountLabel.Name = "DiscoveryCountLabel";
+      DiscoveryCountLabel.Size = new Size(88, 30);
+      DiscoveryCountLabel.Text = "    Discovery: 0";
+      DiscoveryCountLabel.TextAlign = ContentAlignment.MiddleLeft;
+      DiscoveryCountLabel.Visible = false;
       // 
       // UpdateLabel
       // 
@@ -879,6 +977,7 @@
     public ToolStripMenuItem WaterfallMNU;
     public ToolStripMenuItem GroupViewMNU;
     public ToolStripMenuItem SatelliteDetailsMNU;
+    public ToolStripMenuItem MonitoredSatellitesMNU;
     public ToolStripMenuItem SatellitePassesMNU;
     private System.Windows.Forms.Timer timer;
     public ToolStripMenuItem TimelineMNU;
@@ -901,6 +1000,8 @@
     private ToolStripStatusLabel IqOutputStatusLabel;
     private ToolStripStatusLabel NoiseFloorLabel;
     private ToolStripStatusLabel CpuLoadlabel;
+    private ToolStripStatusLabel DecoderCountLabel;
+    private ToolStripStatusLabel DiscoveryCountLabel;
     private VE3NEA.ToolTipEx toolTip1;
     private ToolStripMenuItem DownloadTleMNU;
     public ToolStripMenuItem TransmittersMNU;
@@ -914,6 +1015,7 @@
     private ToolStripStatusLabel RxCatStatusLabel;
     private RotatorWidget RotatorWidget;
     public SatellitePhotoWidget SatellitePhotoWidget;
+    public AutoMonitorBannerWidget AutoMonitorBannerWidget;
     private Panel panel5;
     private Panel panel4;
     private ToolStripStatusLabel RotatorLedLabel;
@@ -930,6 +1032,10 @@
     private ToolStripDropDownButton RotatorDropdownBtn;
     private ToolStripMenuItem EnableRotatorMNU;
     private ToolStripMenuItem TrackRotatorMNU;
+    private ToolStripStatusLabel AutoMonitorLedLabel;
+    private ToolStripStatusLabel AutoMonitorStatusLabel;
+    private ToolStripStatusLabel BgDecodeLedLabel;
+    private ToolStripStatusLabel BgDecodeStatusLabel;
     public ToolStripMenuItem Ft4ConsoleMNU;
     public ToolStripMenuItem RecorderMNU;
     public ToolStripMenuItem AutoSelectionMNU;

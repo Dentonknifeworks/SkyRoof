@@ -162,6 +162,21 @@ namespace SkyRoof
     // under the label, and the frame around the active span
     public static Color ScaleAccent => Pick(Color.Blue, Color.SkyBlue);
 
+    // a background telemetry channel is mixing this exact downlink (not every label of the sat)
+    public static Color ScaleBackgroundDecode => Pick(Color.Green, Color.LimeGreen);
+
+    // this downlink looks like telemetry but current DB/override params cannot build a decoder
+    public static Color ScaleUnsupportedTelemetry => Pick(Color.Firebrick, Color.OrangeRed);
+
+    // a probe on an unsupported downlink has heard the satellite transmitting (bursts, not a decode)
+    public static Color ScaleHeardTelemetry => Pick(Color.DarkGoldenrod, Color.Gold);
+
+    // a discovery search is running on this downlink. Dark enough to read on the light scale, bright on the dark one
+    public static Color ScaleDiscovery => Pick(Color.FromArgb(204, 85, 0), Color.Orange);
+
+    // the same search on the selected label, which sits on a fixed aqua chip. One dark orange reads on that chip in either theme
+    public static Color ScaleDiscoveryOnSelection => Color.FromArgb(166, 62, 0);
+
     // the transponder span is a wash over the scale. A 20/255 tint that reads on #F0F0F0
     // disappears on #202020, so the dark alpha is doubled
     public static Color ScaleActiveSpan => Pick(Color.FromArgb(20, Color.Blue), Color.FromArgb(40, Color.Aqua));

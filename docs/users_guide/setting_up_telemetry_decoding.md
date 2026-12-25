@@ -11,10 +11,38 @@ server, and uploading them to the SatNOGS database.
 The outputs are configured on the **Telemetry** page of the [Settings window](settings_window.md)
 (**Tools / Settings**):
 
+- **Auto-Detect Telemetry** — off by default. During a pass, SkyRoof quietly tries to identify a
+  transmitter it cannot decode yet (the red names on the frequency scale) when the mode is one it can
+  learn, such as FSK, GFSK, GMSK, AFSK, or BPSK. LoRa, CW, and the other modes it cannot decode are
+  left alone. The search runs for the selected satellite, and also for other red transmitters in the
+  SDR passband while **Background Decode** is on. While a search is running, that satellite's name
+  is orange on the frequency scale, and the status bar shows how many are running, for example
+  **Discovery: 4**. Those searches are not included in the **Decoders** count. A format that
+  decodes is saved to `transmitters-override.json`. Frequencies shared with a terrestrial
+  service are left unsaved; 144.390 MHz is the North American APRS channel, and SkyRoof does not
+  decode it, so ground stations there are not filed as the satellite. A find is also
+  left unsaved when another satellite above the horizon already has that signal, on the same
+  frequency or a few kilohertz away in the same channel, so one bird's traffic is not saved as
+  another's. A GMSK signal the search reports as FSK still counts, and a measured rate a few
+  percent off the catalog rate still counts. Tuning to
+  another band cancels the search.
+  The Signal Details window does not open.
+
 - **Save to File** — when enabled, every decoded frame is appended to a daily log file in the
   `TelemetryDecodes` subfolder of the [data folder](data_folder.md). The file contains the same
   information that is shown in the panel: the time, satellite, transmitter, frame length and address,
-  the decoded telemetry, and the ASCII, HEX and META views of the frame.
+  the decoded telemetry, and the ASCII, HEX, RAW and META views of the frame. The
+  [Telemetry panel](telemetry_panel.md) always stores decoded frames in `Telemetry.db`, whether or
+  not this log is enabled.
+
+- **Auto Prune** — off by default. When enabled, telemetry older than **Telemetry Prune Days** is
+  deleted from the database automatically.
+
+- **Telemetry Prune Days** — used when Auto Prune is on. Entries older than this many days are
+  deleted. **0** disables age-based pruning. The default is 30.
+
+- **Telemetry Database Max Size (MB)** — when the database grows past this size, the oldest entries
+  are deleted until it fits. **0** disables the size limit.
 
 - **SSTV Auto-Save Filter** — the denoising filter applied to a finalized SSTV image before it is
   saved automatically and shown in the panel: **None**, **Wiener** (the default), or **Non-local

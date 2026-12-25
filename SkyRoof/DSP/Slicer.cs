@@ -14,6 +14,12 @@ namespace SkyRoof
     private static readonly int[] Bandwidths = [2800, 2800, 5000, 5000, 500, 16000, 48000];
     private static readonly int[] ModeOffsets = [1600, -1600, 2500, -2500, 600, 0, 0];
 
+    /// <summary>Extra linear gain for CW on top of the SSB-style Real×3 path (narrow filter / lower level vs FM).</summary>
+    private const float CwAudioGain = 12f;
+
+    /// <summary>Per-mode linear AF multipliers from settings (index = <see cref="Mode"/>). Updated from the UI thread.</summary>
+    private readonly float[] ModeVolumeLinear = [1f, 1f, 1f, 1f, 1f, 1f, 1f];
+
     private const int STOPBAND_REJECTION_DB = 80;
     private const double USEFUL_BANDWIDTH = 0.95 * SdrConst.AUDIO_SAMPLING_RATE / 2; // 22 kHz useful at 48 KHz sampling rate
     
@@ -81,9 +87,15 @@ namespace SkyRoof
       FirstMixer.SetTarget(offsetHz, rateHzPerSec);
     }
 
+    /// <summary>Copy relative mode volumes (linear amplitude) from settings. Safe to call from the UI thread.</summary>
+    public void ApplyModeVolumes(ModeVolumeSettings volumes)
+    {
+      volumes.CopyLinearGainsTo(ModeVolumeLinear);
+    }
+
     private void SetMode(Mode mode)
     {
-      CurrentMode = mode;
+      CurrentMode = NormalizeMode(mode);
 
       CreateFilter();
 
@@ -257,9 +269,18 @@ namespace SkyRoof
           NativeLiquidDsp.nco_crcf_mix_block_up(SecondMixer, pData, pData, (uint)outputCount);
         }
 
-        // return the real part
+        // return the real part (CW is boosted — narrow bandwidth + same scaling as SSB reads quiet vs FM)
+        float reelScale = CurrentMode == Mode.CW ? 3f * CwAudioGain : 3f;
         for (int i = 0; i < outputCount; i++)
-          audioArgs.Data[i] = RationalResamplerOutputBuffer.Data[i].Real * 3;
+          audioArgs.Data[i] = RationalResamplerOutputBuffer.Data[i].Real * reelScale;
+      }
+
+      // relative per-mode volume from Audio settings (balances FM vs SSB/CW at the same AF Gain)
+      float modeVolume = ModeVolumeLinear[(int)CurrentMode];
+      if (modeVolume != 1f)
+      {
+        for (int i = 0; i < outputCount; i++)
+          audioArgs.Data[i] *= modeVolume;
       }
 
       // return audio data
@@ -331,6 +352,11 @@ namespace SkyRoof
     //----------------------------------------------------------------------------------------------
     //                                        IDispose
     //----------------------------------------------------------------------------------------------
+    private static Mode NormalizeMode(Mode mode)
+    {
+      return Enum.IsDefined(mode) ? mode : Mode.USB;
+    }
+
     public override void Dispose()
     {
       base.Dispose();
